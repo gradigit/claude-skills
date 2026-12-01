@@ -388,7 +388,7 @@ Keep this bridge short and non-destructive.
 
 Before confirmation, verify:
 
-- [ ] Walk the draft bridge and all five mandatory reads in the intended recipient layout. Open the staged files and resolve paths against the planned transfer or recipient checkout.
+- [ ] Walk the draft bridge and all five mandatory reads in the intended layout. Resolve final package paths exclusively against staged files and check other dependencies in the recipient checkout or confirmed transfer list.
 - [ ] Inspect Verify commands and invoked scripts before running them. Execute only passive checks already authorized in the available environment. Label unavailable or unauthorized checks `unverifiable here — <reason>` and report blocked actions without executing them.
 - [ ] All required bundle files exist. Label unavailable optional material and give a source for essential decision summaries.
 - [ ] `prior-plans.md` contains reference-only warning
@@ -409,20 +409,18 @@ Before confirmation, verify:
 
 Report unresolved mandatory paths by name. Keep the existing entry point and bundle active if staging or validation fails.
 
-When the sibling `handoff` skill is installed, use its
-`scripts/check_recipient_files.py` for the bridge, five mandatory files, and
-`state.md` Verify Inputs. See the [recipient preflight example](templates.md#recipient-preflight-example).
-In a standalone installation, check the same paths directly. A file check leaves
-tool availability, command safety, and the evidence behind each claim to the producer.
+Use the sibling `handoff` file checker with its stage projection, or map the same
+paths manually in a standalone installation. See the [preflight example](templates.md#recipient-preflight-example).
+While staging, an earlier bundle and bridge provide no evidence that a new package file exists.
 
-After validation, move any previous bundle to a unique recovery sibling, rename
-the staged bundle into its final path, and atomically replace the bridge last.
-If publication fails before the bridge is replaced, move any newly installed bundle
-back to staging and restore the previous bundle. On interruption, inspect the
-entry point, staged output and recovery snapshot. Restore the prior bundle before
-retrying a publish whose completion cannot be verified.
-With `--archive`, move the recovered snapshot to the reserved archive path only
-after the new entry point is active.
+After preflight, keep a recovery copy of the previous bridge and move the previous
+bundle to a unique recovery sibling. Rename the staged bundle into place and atomically
+replace the bridge last. Before confirming, open the published bridge and rerun the
+checks from the actual checkout with final paths. Treat remote transfer as unverified
+until the files can be checked there. On failure, move the new files back to staging
+and restore the prior bridge and bundle, including paths that previously were absent.
+On interruption, restore prior output before retry if publication cannot be verified.
+Move the recovery bundle to the `--archive` location only after final validation passes.
 
 ## Step 10: Confirm completion
 

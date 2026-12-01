@@ -120,13 +120,40 @@ def artifact_files(text: str, require_first_steps: bool) -> list[PurePosixPath]:
     return [path for group in sections.values() for path in group]
 
 
-def available_in_root(root: Path, path: PurePosixPath) -> bool:
+def available_in_root(
+    root: Path, path: PurePosixPath, *, replaced: tuple[PurePosixPath, ...] = (),
+) -> bool:
     try:
         target = (root / path).resolve(strict=True)
-        target.relative_to(root)
+        relative = target.relative_to(root)
+        if any(relative.is_relative_to(replaced_path) for replaced_path in replaced):
+            return False
         return target.is_file() and os.access(target, os.R_OK)
     except (OSError, RuntimeError, ValueError):
         return False
+
+
+def missing_in_projection(
+    files: list[PurePosixPath], root: Path, bundle_path: PurePosixPath,
+    staged_bundle: Path, staged_bridge: Path,
+) -> list[PurePosixPath]:
+    bridge = PurePosixPath("HANDOFF.md")
+    bridge_available = (
+        not staged_bridge.is_symlink()
+        and staged_bridge.is_file()
+        and os.access(staged_bridge, os.R_OK)
+    )
+    missing = []
+    for path in files:
+        if path == bridge:
+            available = bridge_available
+        elif path.is_relative_to(bundle_path):
+            available = available_in_root(staged_bundle, path.relative_to(bundle_path))
+        else:
+            available = available_in_root(root, path, replaced=(bridge, bundle_path))
+        if not available:
+            missing.append(path)
+    return missing
 
 
 def main() -> int:
@@ -136,9 +163,24 @@ def main() -> int:
     receiver = parser.add_mutually_exclusive_group(required=True)
     receiver.add_argument("--recipient-root", type=Path)
     receiver.add_argument("--recipient-manifest", type=Path, help="One confirmed relative file per line")
+    parser.add_argument("--staged-bundle", type=Path, help="Draft directory for a fresh publication")
+    parser.add_argument("--bundle-path", help="Final checkout-relative path of the staged bundle")
+    parser.add_argument("--staged-bridge", type=Path, help="Draft for the root HANDOFF.md")
     args = parser.parse_args()
 
     try:
+        projection_flags = (args.staged_bundle, args.bundle_path, args.staged_bridge)
+        projected = any(flag is not None for flag in projection_flags)
+        if projected and (args.recipient_root is None or not all(projection_flags)):
+            raise ValueError("projection needs --recipient-root, --staged-bundle, --bundle-path and --staged-bridge")
+        if projected:
+            stage = args.staged_bundle.resolve(strict=True)
+            bundle_path = relative_file(args.bundle_path)
+            if not stage.is_dir() or bundle_path.parts[0].casefold() == "handoff.md":
+                raise ValueError("expected a staged bundle directory and non-overlapping final bundle path")
+            if args.artifact and not args.artifact.resolve(strict=True).is_relative_to(stage):
+                raise ValueError("projection must read its artifact from the staged bundle")
+
         files = [relative_file(value) for value in args.require]
         if args.artifact:
             files.extend(artifact_files(
@@ -153,8 +195,24 @@ def main() -> int:
             root = args.recipient_root.resolve(strict=True)
             if not root.is_dir():
                 raise ValueError("recipient root must be a directory")
-            checked_against = "supplied recipient root"
-            missing = [path for path in files if not available_in_root(root, path)]
+            if projected:
+                final_bundle = (root / bundle_path).resolve()
+                if not final_bundle.is_relative_to(root) or final_bundle == root:
+                    raise ValueError("final bundle must resolve inside the recipient checkout")
+                if final_bundle.exists() and not final_bundle.is_dir():
+                    raise ValueError("final bundle path must be a directory")
+                if stage.is_relative_to(final_bundle) or final_bundle.is_relative_to(stage):
+                    raise ValueError("staged and final bundle directories must be separate")
+                draft_bridge = args.staged_bridge.resolve()
+                if draft_bridge == (root / "HANDOFF.md").resolve():
+                    raise ValueError("staged and final bridge paths must be separate")
+                if draft_bridge.is_relative_to(final_bundle) or draft_bridge.is_relative_to(stage):
+                    raise ValueError("staged bridge must be outside staged and final bundle directories")
+                checked_against = "staged package and supplied recipient root (prepublication)"
+                missing = missing_in_projection(files, root, bundle_path, stage, args.staged_bridge)
+            else:
+                checked_against = "supplied recipient root"
+                missing = [path for path in files if not available_in_root(root, path)]
         else:
             checked_against = "supplied recipient manifest (membership only)"
             manifest = args.recipient_manifest.read_text(encoding="utf-8").splitlines()

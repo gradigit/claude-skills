@@ -4,7 +4,7 @@
 
 ### Added
 - Recipient preflight for the bridge, mandatory reads and Verify command inputs. Unavailable checks retain the evidence gap and related blockers.
-- Staged publication that preserves the previous bundle and entry point until validation succeeds and puts the bridge in place last.
+- Staged publication that checks projected files independently of the active package, rechecks actual paths after putting the bridge in place, and restores previous outputs if checks fail.
 
 ### Fixed
 - Kept producer-only evidence out of required paths and labeled summarized or unavailable exchanges.

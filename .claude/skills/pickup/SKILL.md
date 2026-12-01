@@ -95,13 +95,17 @@ Within the intended scope, compare embedded dates, then file mtimes. Use the
 order below as a tie-breaker. Choose a canonical root `HANDOFF.md` when it is
 newer than the bundle.
 
-1. **Fresh bundle** — `.handoff-fresh/current/handoff.md` (written by
-   `/handoff-fresh` or `/wrap --with-fresh`). Use the bundle path when it is
-   present **and not older** than the root `HANDOFF.md`.
+1. **Fresh bundle** — discover `.handoff-fresh/current/handoff.md` as the default
+   candidate. A bridge or `--artifact` may identify a bundle entry in a custom
+   location. Compare bundle and canonical candidates within the selected scope.
 2. **Root `HANDOFF.md`** — disambiguate by reading it:
    - If it contains the schema marker `<!-- HANDOFF-SCHEMA ... producer=handoff-fresh-bridge -->`
      **or** a `# Context Handoff Bridge` / "read this first instead" pointer →
-     it is a **bridge**; redirect to the bundle and treat as case (1).
+     it is a **bridge**. Follow its actual entry path, resolving relative paths
+     from the bridge's directory, including when `--artifact` selected the
+     bridge. If that target is unavailable, report the unresolved path before
+     choosing another artifact. A default bundle in the checkout is a separate
+     candidate and does not replace the pointer's target.
    - Otherwise it is a **canonical** handoff (`/handoff` / `/wrap`).
 3. **FORGE-\* set** (`FORGE-HANDOFF.md` / `FORGE-STATUS.md`) and **CLAUDE.md
    resume pointers** — repo-specific fallback when no handoff exists.
@@ -161,11 +165,12 @@ and the parser cannot derive it, such as a legacy pointer with no First Steps.
 Derive the required-read list:
 
 - **Existing bundle**: the five-file Read Gate (`handoff.md`, `claude.md`,
-  `todo.md`, `state.md`, `context.md`). A root bridge leads to the bundle's entry.
+  `todo.md`, `state.md`, `context.md`). Resolve these paths from the directory
+  containing the selected bundle entry.
 - **Canonical path**: the paths in the selected "First Steps (Read in
   Order)" section. For an old or quick handoff with no separate required files
   and no conflicting read list, read the handoff itself and validate it via
-  `--required-list HANDOFF.md` (or its actual path). This still requires a
+  `--required-list "<selected-handoff-path>"`. This still requires a
   takeaway from the handoff.
 
 Open every authorized required file **in the recipient environment** and read it
@@ -200,8 +205,19 @@ without its claim. Avoid interim one-file summaries.
 
 Run the validator against **this session's** receipt before reporting gate
 status. Resolve `<pickup-skill-dir>` to the installed directory and run from
-the intended checkout. Use `--list-required` with the same selector to inspect
-the current read list before opening the files:
+the intended checkout. Use the same selector with `--list-required` and
+`--receipt -`. Bind it to the artifact chosen in Step 1:
+
+- **Canonical** — `--required-from-firststeps "<selected-handoff-path>"`.
+  First Steps paths resolve relative to that file's directory.
+- **Existing bundle** — `--bundle-dir "<selected-bundle-dir>"`, where the
+  directory contains the selected `handoff.md`. Use the actual bridge target
+  or `--artifact` entry, including custom `--output` locations. Receipt paths
+  resolve relative to the selected bundle directory.
+- **Legacy explicit list** — `--required-list "<selected-paths>"`. Use
+  absolute paths or paths relative to the intended checkout where the validator runs.
+
+Concrete examples for the **default paths only**, run from the intended checkout:
 
 ```bash
 python3 "<pickup-skill-dir>/scripts/validate_read_gate.py" \
@@ -212,10 +228,12 @@ python3 "<pickup-skill-dir>/scripts/validate_read_gate.py" \
 - [x] `docs/architecture.md` — The auth client owns cookie refresh.
 - [x] `server/auth/config.py` — The current session timeout is 30 minutes.
 RECEIPT
+
+python3 "<pickup-skill-dir>/scripts/validate_read_gate.py" \
+  --bundle-dir .handoff-fresh/current --list-required
 ```
 
-For an existing bundle use `--bundle-dir .handoff-fresh/current --receipt -`
-with fresh evidence from all five reads. A sender's blank or filled
+For an existing bundle submit fresh evidence from all five reads. A sender's blank or filled
 `read-receipt.md` is historical material. Leave that file unchanged even when an
 older bundle asks the reader to write into it. With `--write-receipt`, save the
 same text to `.pickup-receipt.md` and pass its path to `--receipt`.

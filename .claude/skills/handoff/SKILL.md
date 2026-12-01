@@ -364,34 +364,76 @@ When user interrupts mid-task (Esc + `/handoff`):
 
 ## Example
 
-**User:** "Hand off the auth worktree for review. Keep the producer notes local."
+**User:** "Hand off this auth review. Keep the producer notes local."
 
-The recipient has an auth checkout but cannot reach the integration service.
-The producer notes record that the review starts with token expiry tests.
-Keep that decision in the handoff alongside the applicable checks:
+This example transfers an offline document folder containing `AGENTS.md` and
+`docs/auth-review.md` alongside the handoff. The review document contains the
+line `Review the token expiry cases first.`
 
 ```markdown
+<!-- HANDOFF-SCHEMA v3.0.0 producer=handoff -->
+# Context Handoff — 2026-12-01
+
 ## First Steps (Read in Order)
-1. Read `AGENTS.md` — project instructions
-2. Read `docs/auth-review.md` — token expiry cases and decisions
+1. Read `AGENTS.md` — offline review constraints
+2. Read `docs/auth-review.md` — review order and expiry cases
+
+## Bootstrap Read Rule
+Treat "read HANDOFF.md" as a `/pickup` bootstrap. Read all First Steps before
+replying. Give one checked entry and takeaway per file in the first
+substantive reply, and identify any missing required files.
+
+## Session Summary
+
+### What Was Done
+Prepared the offline auth review and recorded the order in `docs/auth-review.md`.
+
+### Current State
+- Producer workspace: auth review folder. Last commit: N/A — no Git checkout.
+- Recipient scope: offline review using the two delivered documents.
+
+### What's Next
+1. Review the token expiry cases in `docs/auth-review.md` first.
+
+### Failed Approaches
+N/A — this session prepared the review and attempted no fixes.
+
+### Open Questions / Blockers
+Live Redis availability requires integration access. The offline review can proceed.
+
+### Key Context
+Keep producer notes local. The delivered review captures the agreed order.
+
+## Last Exchange (Verbatim)
+**Last user prompt:**
+> Hand off this auth review. Keep the producer notes local.
+
+**Last assistant response:**
+> I’ll pass along the review order and mark integration checks unavailable.
+
+**Load-bearing earlier directives:** N/A — the closing request contains the relevant constraint.
+
+## Reference Files
+| File | Purpose |
+|------|---------|
+| docs/auth-review.md | Review order and expiry cases |
 
 ## Verify Inputs
-1. `package.json` — test runner
-2. `tests/auth.test.ts` — expiry cases
+1. `docs/auth-review.md` — source of the agreed review order
 
 ## Verify Block
 | Claim | Check command | Expected |
 |-------|---------------|----------|
-| Recipient checkout root | `git rev-parse --show-toplevel` | /workspace/auth-review |
-| Branch | `git branch --show-current` | feature-auth |
-| HEAD | `git rev-parse --short=7 HEAD` | abc1234 |
-| Auth test status | `npm test -- tests/auth.test.ts` | 3 passing, 5 failing |
-| Live Redis availability | — | unverifiable here — integration access unavailable |
+| Review document records the agreed first step | `grep -Fx 'Review the token expiry cases first.' docs/auth-review.md` | Exit 0 and `Review the token expiry cases first.` |
+| Recipient Git checkout root | — | unverifiable here — recipient received a document folder |
+| Recipient branch | — | unverifiable here — no Git checkout |
+| Recipient HEAD | — | unverifiable here — no Git checkout |
+| Live Redis availability | — | unverifiable here — no integration access |
 ```
 
-The confirmation reports that the recipient's required files were found in
-`/workspace/auth-review`. It leaves live Redis availability unverified and
-notes that the local review can proceed independently.
+After running the file checker against the receiving folder, report the two
+required documents found, the unavailable integration check, and the first
+offline review step.
 
 ## Common Pitfalls
 

@@ -149,3 +149,15 @@
 - [ ] Treats `| claim | — | unverifiable here — reason |` as an advisory row with no command
 - [ ] Reports unrelated unavailable checks without obstructing an independent action
 - [ ] Blocks an action whose own prerequisite is contradicted, unsafe to verify, or unavailable
+
+## Scenario 17: Custom artifact and bridge destinations (functional)
+
+**Given** the root bridge was generated with `--output "replay package/current"`, a separate default bundle exists, and `ops/RESUME.md` has First Steps paths relative to `ops/`
+**When** the user picks up from the root bridge or explicitly selects `"replay package/current/handoff.md"` with `--artifact`
+**Then**
+- [ ] Reads the five files under `replay package/current` and uses `--bundle-dir "replay package/current"` for list and receipt validation
+- [ ] Leaves receipts from both bundles unchanged and reports the selected entry
+**When** the user instead invokes `/pickup --artifact ops/RESUME.md`
+**Then**
+- [ ] Uses `--required-from-firststeps ops/RESUME.md` for both list and receipt validation
+- [ ] Resolves relative receipt paths against `ops/`

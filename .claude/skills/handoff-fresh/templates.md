@@ -249,14 +249,20 @@ If workspace prep is blocked or ambiguous, use ask-question before coding.
 2. `tests/fixtures/smoke.json`
 ```
 
-Use `None — Git checks need no supporting files` under `## Verify Inputs` for Git-only checks. Resolve `handoff_skill_dir`, the staged `bundle_dir`, and `recipient_root` to absolute paths. `bundle_relative` is the final bundle path under the recipient root. Include the bridge and all five mandatory reads:
+Use `None — Git checks need no supporting files` under `## Verify Inputs` for Git-only checks. Resolve `handoff_skill_dir`, `staged_bundle`, `staged_bridge`, and `recipient_root` to absolute paths. `bundle_relative` is the final bundle path under the recipient root. Include the bridge and all five mandatory reads:
 
 ```bash
 python3 "$handoff_skill_dir/scripts/check_recipient_files.py" \
-  --artifact "$bundle_dir/state.md" --recipient-root "$recipient_root" \
+  --artifact "$staged_bundle/state.md" --recipient-root "$recipient_root" \
+  --staged-bundle "$staged_bundle" --bundle-path "$bundle_relative" \
+  --staged-bridge "$staged_bridge" \
   --require HANDOFF.md --require "$bundle_relative/handoff.md" \
   --require "$bundle_relative/claude.md" --require "$bundle_relative/todo.md" \
   --require "$bundle_relative/state.md" --require "$bundle_relative/context.md"
 ```
 
-If the recipient checkout is not available, use `--recipient-manifest "$recipient_manifest"` in place of `--recipient-root`. Build the manifest from confirmed checkout and transfer contents, including the bridge and bundle. Manifest validation checks membership. To verify working paths, repeat the checks in the recipient checkout after transfer.
+This projects the draft bridge and staged bundle into the intended final layout. It checks other files directly in the recipient checkout. Read the draft bridge to confirm it names the intended final handoff path.
+
+If the recipient checkout is unavailable, build a manifest of confirmed non-package files and final package paths mapped from files you opened in the staged bundle and draft bridge. Exclude active or previous package paths from the manifest's input. Use `--recipient-manifest "$recipient_manifest"` in place of `--recipient-root` and omit the three projection flags. Report the result as manifest membership only.
+
+After publication, read the actual bridge and rerun the check with the actual `--recipient-root`, `--artifact "$recipient_root/$bundle_relative/state.md"` and the same required paths, without projection flags. Keep recovery copies until this check passes. If the recipient is separate, repeat validation where the transfer lands before confirming receipt. For explicitly external local output, perform the staged and final checks directly against the selected directory and report transfer status separately.

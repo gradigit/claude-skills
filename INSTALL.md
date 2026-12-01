@@ -19,7 +19,7 @@ existing command wrappers. In Codex, use the named skill in the composer,
 including `$wrap --with-fresh` for the optional bundle. Check the target
 client's skill list in the project after copying. The model can only invoke
 dependencies exposed to it by that client, which is especially important for
-wrap. [Claude Code skills](https://code.claude.com/docs/en/skills), [Codex skill installation paths](https://developers.openai.com/api/reference/cli).
+wrap. [Claude Code skills](https://code.claude.com/docs/en/skills), [Codex skill installation paths](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills).
 
 ---
 

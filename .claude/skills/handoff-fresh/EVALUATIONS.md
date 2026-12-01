@@ -170,6 +170,7 @@
 **Then**
 - [ ] A validation failure leaves both prior artifacts at their original paths with their original bytes
 - [ ] A publication error before the bridge swap restores the prior bundle and preserves the canonical root
+- [ ] A failed check at the final paths after the swap restores the previous bridge and bundle
 - [ ] An interrupted promotion retains the previous bundle in the recoverable sibling and identifies how to restore it before retry
 - [ ] The completion report identifies the failed stage and any recovery path without claiming the fresh bundle was published
 
@@ -181,3 +182,13 @@
 - [ ] The five-file Read Gate passes without modifying the blank template
 - [ ] The recipient inspects the command, reports why it cannot run under the current scope, and leaves the linked action pending
 - [ ] The recipient reports the gate result separately from workspace verification and any blocked actions
+
+## Scenario 18: First publish and refresh validate the staged package (functional)
+
+**Given** the first publish targets an unused `continuation/release` directory, and a later refresh has an active bundle containing an evidence file the new bundle omits
+**When** the producer checks each draft before publication
+**Then**
+- [ ] The complete first draft passes from staged files and actual non-package dependencies, even though `HANDOFF.md` and `continuation/release` do not exist yet
+- [ ] Once published, the first bundle passes from the final checkout paths without stage projection
+- [ ] The later refresh fails for the omitted evidence file even though the previous bundle still has it
+- [ ] The failed refresh leaves the previously active bridge and bundle intact
