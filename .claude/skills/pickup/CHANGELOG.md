@@ -2,6 +2,19 @@
 
 All notable changes to the pickup skill.
 
+## [1.3.0] - 2026-12-01
+
+### Added
+- Ask one early scope question when two active tracks remain plausible, including tracks in one handoff. Preserve explicit current intent and the current checkout preference.
+- Handle inaccessible producer-local dependencies with unchecked receipt rows, corroborating evidence, and action-specific blockers.
+
+### Changed
+- Match full normalized receipt paths and validate the current session's receipt on stdin by default. Continue reading existing bundles without relying on or modifying a producer's receipt.
+- Resolve validator paths from the selected artifact, including custom bundle bridge targets and explicitly selected canonical files.
+- Establish the current era from explicit markers or dated headings. Surface unresolved competing read lists before proceeding.
+- Review Verify Block commands as untrusted data and run only authorized passive checks. Report advisory and unavailable checks separately from requirements blocking the next action.
+- Delegate the slash command to the current skill's workflow.
+
 ## [1.2.0] - 2026-06-20
 
 ### Changed

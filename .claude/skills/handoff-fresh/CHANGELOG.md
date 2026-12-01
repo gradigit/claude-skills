@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.11.0] - 2026-12-01
+
+### Added
+- Recipient preflight for the bridge, mandatory reads and Verify command inputs. Unavailable checks retain the evidence gap and related blockers.
+- Staged publication that checks projected files independently of the active package, rechecks actual paths after putting the bridge in place, and restores previous outputs if checks fail.
+
+### Fixed
+- Kept producer-only evidence out of required paths and labeled summarized or unavailable exchanges.
+- Routed consumption through pickup when available with a standalone inline receipt path and opt-in persistence. Kept validation of saved legacy receipts.
+- Used project-relative bridge paths for bundles under the project root and clarified transfer requirements for ignored or external output.
+
 ## [1.10.0] - 2026-06-20
 
 ### Added

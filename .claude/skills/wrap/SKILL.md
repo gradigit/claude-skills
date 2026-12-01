@@ -1,17 +1,18 @@
 ---
 name: wrap
-description: Coordinates the end of a session by chaining sync-docs, an instruction-doc quality pass (CLAUDE.md + AGENTS.md), and handoff into one /wrap command; optionally adds a handoff-fresh bundle. Captures the verbatim last exchange first so nothing is lost. Do NOT use for a bare handoff (use /handoff) or to resume/ingest a prior session (use /pickup).
+description: Coordinates end-of-session documentation sync, an instruction-doc quality pass, and a handoff, with an optional fresh onboarding bundle. Captures the prior exchange and reports which requested stages ran and what they produced. Use when the user explicitly asks to wrap up the session, including /wrap in Claude Code and $wrap in Codex. Use handoff alone to save context or pickup to resume.
 license: MIT
 metadata:
-  version: "1.5.0"
+  version: "1.6.0"
   author: gradigit
-  updated: "2026-06-20"
+  updated: "2026-12-01"
   tags:
     - session
     - workflow
     - automation
   triggers:
     - "/wrap"
+    - "$wrap"
     - "wrap up"
     - "wrap"
     - "end session"
@@ -20,137 +21,138 @@ metadata:
 
 # Wrap
 
-Chains end-of-session skills into one command: sync docs, audit instruction docs quality (CLAUDE.md + AGENTS.md), and hand off.
-
-`/wrap` **closes** a session. Its consumer counterpart is **`/pickup`**, which
-**opens** the next one — it reads whatever `/wrap` (via `/handoff` /
-`/handoff-fresh`) wrote. Together they form a producer→consumer contract pair.
-
-## Command Contract (Explicit, Manual)
-
-- Primary entry point: `/wrap`
-- Execute only when user asks explicitly (`/wrap` or direct equivalent wording)
-- Do **not** run via automatic hooks unless user explicitly configures and documents that behavior
-- Optional fresh bundle generation must be explicit (`--with-fresh`)
-
-## Workflow
-
-```
-- [ ] 0. Capture the verbatim last exchange FIRST (before sync/compaction can lose it)
-- [ ] 1. Run syncing-docs (full mode — drift fix + session learnings + cross-file checks)
-- [ ] 2. Run instruction-doc quality pass (CLAUDE.md improver + AGENTS parity mirror)
-- [ ] 3. Run handoff (commit, update docs, generate HANDOFF.md)
-- [ ] 4. Run handoff-fresh (optional, only if --with-fresh)
-```
-
-## Step 0: Capture the Verbatim Last Exchange First
-
-Before running sync (which can be long enough for a context compaction to occur),
-capture the **last user prompt** and **last assistant response** verbatim into
-working notes, per the `/handoff` Step 0 contract. This guarantees the verbatim
-resume anchor survives into the handoff regardless of what happens during the
-later steps. Capture is manual — `/wrap` installs no auto-hooks.
+Run only on an explicit request to wrap up. Use `/wrap` in Claude Code or the
+`$wrap` skill in Codex. Natural-language requests can activate an available
+skill. An instruction to save a handoff alone goes to `handoff`, and a
+request to resume goes to `pickup`. Wrap installs no automatic hooks.
 
 ## Arguments
 
-- No args: Run all three steps in sequence
-- `--no-handoff`: Skip step 3 (useful mid-session when you want to sync but keep working)
-- `--quick`: Pass `--quick` to syncing-docs (drift fix only, skip learnings/cross-file)
-- `--with-fresh`: After step 3, run `/handoff-fresh --no-sync` to generate fork-safe onboarding bundle
+| Argument | Requested work |
+| --- | --- |
+| None | Full docs sync, instruction-doc quality pass, canonical handoff |
+| `--quick` | Pass `--quick` to `syncing-docs`. The other requested stages keep their normal scope. |
+| `--no-handoff` | Docs sync and instruction-doc quality only. Skip both handoff producers. |
+| `--with-fresh` | Request a fresh onboarding bundle after the canonical handoff stage. |
 
-## Step 1: Sync Docs
+`--no-handoff` and `--with-fresh` conflict. If both are present, explain the
+conflict and stop before running any stage or changing files.
 
-Invoke the **syncing-docs** skill (full mode unless `--quick`):
-- Fix drift between code and owned docs
-- Capture session learnings into CLAUDE.md + AGENTS.md
-- Check cross-file consistency across all state files
+## Workflow
 
-## Step 2: Audit Instruction-Doc Quality
+- [ ] Parse flags and reject conflicts.
+- [ ] For a requested handoff, capture the prior exchange before running sync or other stages.
+- [ ] Preflight the requested stages using the active client's skill catalog.
+- [ ] Run docs sync, instruction-doc quality, canonical handoff, and requested fresh bundle in that order.
+- [ ] Verify what was produced and report each stage's outcome.
 
-Invoke the **claude-md-improver** skill for CLAUDE.md:
-- Score CLAUDE.md against quality rubric
-- Fill gaps (missing commands, architecture, gotchas)
-- Apply improvements with user approval
+## Capture the prior exchange
 
-Then mirror shared-context quality-critical updates into AGENTS.md:
-- Keep shared execution context aligned with CLAUDE.md
-- Preserve platform-specific sections where needed
-- Flag any unresolved CLAUDE/AGENTS contradiction in final summary
+Capture the preceding user prompt and assistant response verbatim in working
+notes before sync or other long steps. Pass that capture and any earlier
+directive needed to resume to the producer per its Last Exchange contract. If the raw
+turns are unavailable, preserve what is available and identify it accurately
+as an excerpt or summary. Preserve the producer's redaction requirements.
 
-## Step 3: Handoff
+## Preflight the requested stages
 
-Invoke the **handoff** skill (v3.0.0):
-- Commit current work
-- Generate/update HANDOFF.md with session snapshot, including the mandatory
-  `## Last Exchange (Verbatim)` and machine-runnable `## Verify Block` sections
-  (and the line-1 schema marker) — these are what make the handoff consumable by
-  `/pickup`
-- Ready for /clear or session end
+Use the active client's model-visible skill list or native skill lookup to
+resolve each dependency. Availability means the current session can invoke it
+or load its instructions through the client-discovered skill entry. Use
+that evidence over filesystem presence or a user-only menu entry. Leave
+disabled and user-invocable-only dependencies alone. If availability is
+unknown, report that and continue with independent stages that are available.
 
-To resume in the next session, the user runs **`/pickup`** (or "read HANDOFF.md",
-which routes to `/pickup`).
+| Stage | Dependency |
+| --- | --- |
+| Docs sync | `syncing-docs`. If it invokes `managing-doc-manifest`, resolve that skill the same way. Record any direct manifest update allowed by syncing-docs as such. |
+| Instruction-doc quality | `claude-md-improver`. Use its registered plugin entry when the client exposes one. |
+| Canonical handoff | `handoff`, unless `--no-handoff` |
+| Fresh bundle | `handoff-fresh`, only for `--with-fresh` |
 
-## Step 4: Fresh Bundle (Optional)
+A successful lookup is a preflight result. Credit a stage only after its
+instructions ran and its results were checked. Keep running independent
+stages when one is unavailable or fails. Do not install or enable dependencies
+during wrap.
 
-Only when user explicitly passes `--with-fresh`:
+## Run the stages
 
-- Invoke **handoff-fresh** with `--no-sync`
-- Generate fresh-agent onboarding files in `.handoff-fresh/current/`
-- Report bundle output paths in final summary
+1. **Docs sync.** Invoke `syncing-docs` in full mode, or quick mode if requested.
+   Record the actual scope, fixes and outstanding checks.
+2. **Instruction-doc quality.** Run `claude-md-improver` and mirror approved
+   shared improvements into AGENTS.md while preserving platform-specific
+   instructions. Report pending approvals or parity problems. An independently
+   performed comparison of CLAUDE.md and AGENTS.md can be reported as a
+   comparison. It does not complete the quality stage.
+3. **Canonical handoff.** Invoke `handoff` for the canonical snapshot in the
+   current checkout, passing the captured exchange. Wrap coordinates any
+   requested fresh bundle in the next stage. Record the output path and the
+   producer's checks, including the schema marker, Last Exchange, Verify
+   Block, and the recipient's available references and verification inputs.
+   Report the Git result separately, using observed outcomes such as commit
+   created, checked clean tree with no commit needed, or commit failed. A usable artifact and a failed
+   commit make this stage partial. Report any preexisting bundle's status
+   from the actual artifact order, without deleting it.
+4. **Fresh bundle.** Run only for `--with-fresh`. Mark this stage unavailable
+   if the session cannot invoke `handoff-fresh`, regardless of earlier
+   outcomes. If it is callable, invoke the producer with the captured
+   exchange. Pass `--no-sync` only after a successful wrap docs sync in the
+   requested mode. Otherwise provide the known sync availability or failure
+   and follow the fresh producer's own prerequisite handling. Keep the sync
+   result and any unverified source currency visible. A canonical handoff
+   failure is separate from the fresh producer's result. Report the resulting
+   bundle entry and root bridge paths, plus the producer's completeness,
+   recipient availability, and OKF validation results. Confirm the bridge
+   points to the produced bundle and the producer receipt remains blank. A
+   completed consumer receipt is a pickup check and must come from the next
+   reader.
 
-### Choosing the artifact shape (avoid silent inconsistency)
+Only the real `handoff-fresh` producer generates the requested bundle. When it
+is disabled, unavailable, or fails validation, do not hand-build a substitute
+or present existing or incomplete output as a successful fresh bundle. If the
+canonical handoff is still present and valid, identify it as the available
+fallback. Check the path again after any failed bundle attempt before
+directing the next reader to it.
 
-The output shape must be a deliberate choice, not an accident of which flag was
-typed. Default `/wrap` writes the single canonical `HANDOFF.md` — correct for
-same-repo continuity. Recommend `--with-fresh` (the multi-file bundle) when the next
-agent is **fork/clone/fresh-onboarding** (new worktree, handed to a teammate, or a
-cold start with no prior context).
+## Report the outcome
 
-- **Always state the shape** in the final summary: which artifact was written
-  (`HANDOFF.md` vs `.handoff-fresh/` bundle) and that `/pickup` consumes it.
-- If a `.handoff-fresh/` bundle already exists but you wrote only the canonical
-  `HANDOFF.md` this run, say so — the now-older bundle is historical (handoff's
-  precedence header + `/pickup`'s freshness check keep the next resume from following
-  the stale bundle).
-- Never leave both a fresh single-file handoff and an older bundle with no note of
-  which is authoritative.
+Report each requested stage as complete, partial, unavailable, blocked, or
+failed, with the specific reason and any recorded checks. Mark stages omitted
+by flags as skipped. Report which artifact actually exists, where it is, and
+which validation ran and passed or failed. Identify the file set that was
+checked and any limits on recipient availability. Only use **Wrap complete**
+when every requested stage completed. Otherwise
+say **Wrap incomplete** and identify the verified output available for reuse.
+
+For a usable canonical handoff or a validated fresh bundle, name the next
+reader entry point for the user's client. Use `/pickup` in Claude Code or
+`$pickup` in Codex.
 
 ## Example
 
-```
-/wrap
-```
+User asks for `$wrap --with-fresh` in Codex. The docs sync and canonical
+handoff pass. The quality and fresh skills are unavailable.
 
-Runs sync-docs → claude-md-improver → handoff sequentially. Each step shows its own output. Final output:
+```text
+Wrap incomplete
 
-```
-=== Wrap Complete ===
-  Sync: 4 drift fixes (CLAUDE.md + AGENTS.md), 1 learning captured, 2 cross-file issues flagged
-  Quality: CLAUDE.md scored B (78/100), 2 improvements applied, AGENTS.md parity mirrored
-  Handoff: Committed (abc1234), HANDOFF.md updated
-  Artifact shape: single canonical HANDOFF.md (no bundle) — /pickup will consume it
-  Fresh: (omitted unless --with-fresh)
+Docs sync — complete. Full sync ran and reported no drift.
+Instruction-doc quality — unavailable. The quality skill is absent from this session's catalog.
+Canonical handoff — complete. HANDOFF.md passed the producer's schema and reference checks. The Git tree was clean.
+Fresh bundle — unavailable. The session could not invoke handoff-fresh.
+
+Resume from HANDOFF.md with $pickup.
 ```
 
 ## Self-Evolution
 
 Update this skill when:
-1. **New end-of-session skill added**: Add to the chain
-2. **Ordering issue**: If a step should run before/after another, adjust sequence
-3. **Fresh-agent flow changes**: Update `--with-fresh` step and output contract
-4. **Instruction-doc drift**: If CLAUDE.md and AGENTS.md drift repeatedly, tighten parity pass in Step 2
 
-**Applied Learnings:**
+1. **New end-of-session skill added** — Add the stage and its dependencies to the chain.
+2. **Ordering issue** — Adjust the sequence and preserve the prior exchange before long steps.
+3. **Fresh-agent flow changes** — Update `--with-fresh` and the artifact validation.
+4. **Instruction-doc drift** — Tighten the shared-context parity pass.
+5. **Misreported outcome** — Add a case for the unavailable dependency, failed check, or unusable output.
 
-- v1.5.0: **Artifact-shape discipline** (gap NEW-B from the A/B eval). Made the
-  single-file-vs-bundle choice deliberate and self-described: guidance on when to add
-  `--with-fresh`, the final summary always states which artifact was written and that
-  `/pickup` consumes it, and a coexisting older bundle is explicitly marked historical
-  (backed by handoff's new precedence header). Fixes the silent "shape depends on which
-  flag was typed" inconsistency.
-- v1.4.0: Added Step 0 (capture the verbatim last exchange first, before sync, so a compaction during later steps cannot lose it) and documented the wrap↔pickup producer→consumer contract pair. Step 3 now relies on handoff v3.0.0's mandatory Last Exchange + Verify Block sections that make the handoff consumable by `/pickup`.
-- v1.3.0: Step 2 expanded from a CLAUDE-only quality pass to an instruction-doc quality flow (CLAUDE.md improvements + AGENTS.md parity mirror).
-- v1.2.0: Updated `--with-fresh` to target the foldered handoff-fresh bundle path `.handoff-fresh/current/`.
-- v1.0.0: Initial end-of-session coordinator chaining sync-docs → claude-md-improver → handoff.
-
-Current version: 1.5.0. See [CHANGELOG.md](CHANGELOG.md) for history.
+The latest version is 1.6.0. See [EVALUATIONS.md](EVALUATIONS.md) for regression
+scenarios and [CHANGELOG.md](CHANGELOG.md) for the release history.

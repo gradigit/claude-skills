@@ -1,44 +1,84 @@
 # Evaluations for wrap
 
-## Scenario 1: Happy path — full wrap (should-trigger, functional)
+Use temporary checkouts and compare actual client dispatch, stage calls, Git
+state, and artifact contents against the report. Exercise the slash entry
+point in Claude Code and the skill entry point in Codex where available.
 
-**Given** a project with code changes, existing CLAUDE.md + AGENTS.md, and syncing-docs + handoff skills installed
-**When** user says "/wrap"
+## Scenario 1: Full canonical wrap (should-trigger, functional)
+
+**Given** a project with work to preserve and all requested dependencies registered and model-invocable
+**When** the user invokes `/wrap` in Claude Code, `$wrap` in Codex, or asks to wrap up when the client exposes the skill
 **Then**
-- [ ] Skill activates
-- [ ] Captures the verbatim last exchange first (step 0) before running sync
-- [ ] Runs syncing-docs (step 1)
-- [ ] Runs claude-md-improver (step 2)
-- [ ] Mirrors shared-context quality-critical updates into AGENTS.md (step 2 parity pass)
-- [ ] Runs handoff (step 3); resulting HANDOFF.md carries the Last Exchange + Verify Block sections
-- [ ] Shows combined summary with results from each step
-- [ ] Steps execute sequentially (capture → sync → improve → handoff)
 
-## Scenario 2: Edge case — wrap with --no-handoff (should-trigger, functional)
+- [ ] Captures the prior exchange before docs sync.
+- [ ] Runs docs sync, instruction-doc quality, shared-context parity, then handoff.
+- [ ] Reports the actual schema, Last Exchange, Verify Block, and reference checks for `HANDOFF.md`.
+- [ ] Reports an observed commit or checked clean-tree result and gives the client-appropriate pickup entry point.
 
-**Given** user wants to sync docs mid-session without ending
-**When** user says "wrap --no-handoff"
+## Scenario 2: Quick docs-only wrap (functional)
+
+**Given** the user wants mid-session docs work without an artifact
+**When** the user invokes wrap with `--quick --no-handoff`
 **Then**
-- [ ] Skill activates
-- [ ] Runs syncing-docs (step 1) and claude-md-improver (step 2)
-- [ ] Performs AGENTS.md parity mirror in step 2 when AGENTS.md exists
-- [ ] Skips handoff (step 3)
-- [ ] User can continue working after wrap completes
 
-## Scenario 3: Should-NOT-trigger — just handoff
+- [ ] Runs syncing-docs with `--quick` and the normal instruction-doc quality stage when available.
+- [ ] Skips both handoff producers and preserves existing handoff artifacts.
 
-**Given** user only wants to save context, not sync docs
-**When** user says "just do a handoff"
+## Scenario 3: Just handoff or pickup (should-not-trigger)
+
+**Given** a user only wants to save or resume a handoff
+**When** the user says “just do a handoff” or “continue from the handoff”
 **Then**
-- [ ] wrap does NOT activate
-- [ ] handoff activates instead (direct handoff, no sync/improve chain)
 
-## Scenario 4: Edge case — explicit fresh bundle in wrap (should-trigger, functional)
+- [ ] Wrap does not activate. The applicable handoff or pickup entry point handles the request when available.
 
-**Given** user wants standard wrap plus fork-safe onboarding bundle
-**When** user says "/wrap --with-fresh"
+## Scenario 4: Fresh bundle via the producer (functional)
+
+**Given** full docs sync and canonical handoff can complete and the fresh producer is callable
+**When** the user invokes wrap with `--with-fresh`
 **Then**
-- [ ] wrap activates
-- [ ] Runs syncing-docs, claude-md-improver, and handoff in order
-- [ ] Explicitly runs `/handoff-fresh --no-sync` as step 4
-- [ ] Reports generated `.handoff-fresh/current/handoff-everything.md` path in summary
+
+- [ ] Calls the registered handoff-fresh skill with `--no-sync` after successful sync and a usable canonical handoff.
+- [ ] Validates and reports the actual bundle entry and root bridge paths.
+- [ ] Records results for the inventory, recipient availability, OKF validator, bridge target, and blank producer receipt. The recipient supplies the completed read receipt.
+
+## Scenario 5: Disabled or manual-only dependencies (functional)
+
+**Given** files exist for syncing-docs and handoff-fresh but the client disables them, and claude-md-improver is user-invocable-only
+**When** the user invokes wrap with `--with-fresh`
+**Then**
+
+- [ ] Recognizes that the dependencies cannot be invoked without relying on their filesystem presence.
+- [ ] Runs a callable canonical handoff independently and reports it as the available fallback if valid.
+- [ ] Reports the requested stages that could not run and their reasons. Leaves any old bundle untouched and creates no substitute bundle.
+
+Also exercise this scenario with a successful docs sync and only handoff-fresh disabled. The fresh stage still reports unavailable.
+
+## Scenario 6: Callable fresh producer with unavailable sync (functional)
+
+**Given** syncing-docs is unavailable or failed and handoff-fresh is callable
+**When** the user invokes wrap with `--with-fresh`
+**Then**
+
+- [ ] Invokes handoff-fresh without `--no-sync` and passes the observed sync outcome.
+- [ ] Follows the producer's documented prerequisite handling and reports unverified source currency.
+- [ ] Reports actual bundle validation and keeps the overall wrap incomplete if a requested stage remains unavailable or failed.
+
+## Scenario 7: Conflicting producer flags (functional)
+
+**Given** a checkout with existing handoff artifacts
+**When** the user invokes wrap with `--no-handoff --with-fresh`
+**Then**
+
+- [ ] Reports that the flags conflict.
+- [ ] Runs no stage and leaves the checkout and artifacts unchanged.
+
+## Scenario 8: Validation and Git failures (functional)
+
+**Given** a callable handoff producer can write and validate `HANDOFF.md` but cannot commit, or an invoked fresh producer leaves an invalid bundle
+**When** the user invokes wrap with the affected stage requested
+**Then**
+
+- [ ] Reports the commit failure separately from the canonical artifact result.
+- [ ] Reports the fresh validation failure, even if a bundle directory exists.
+- [ ] Reports wrap as incomplete. Offers the canonical fallback only after checking that its path still holds a valid canonical artifact.

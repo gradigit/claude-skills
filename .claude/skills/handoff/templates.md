@@ -1,200 +1,123 @@
 # Handoff Templates
 
-Templates used by the handoff skill. Referenced from SKILL.md.
+- [Canonical HANDOFF.md](#canonical-handoffmd)
+- [Confirmation](#confirmation)
+- [Quick and emergency variants](#quick-and-emergency-variants)
 
-The `<!-- HANDOFF-SCHEMA ... -->` marker on line 1 is **mandatory** — it lets the
-`/pickup` consumer detect the schema version and producer and distinguish
-skill-generated handoffs from hand-written ones.
+## Canonical HANDOFF.md
 
-## HANDOFF.md Template
+Use the schema marker exactly on line 1. Add a precedence header below it
+only for stale artifacts covering this scope. In First Steps, remove example
+entries that the recipient will not receive. Use the handoff itself as the
+first step when no other files are required. Keep producer-only sources and
+unavailable optional references out of the required list.
 
-```markdown
+Use separate rows for the applicable checkout root, branch or detached state,
+and HEAD. If a row cannot run in the recipient's environment, replace its
+command with an em dash and give an explicit reason in Expected. List every
+file used by the runnable rows under Verify Inputs. If none require files,
+write `None — <reason>` as the entire contents of that section. A shell
+command that checks a received report can establish its contents only.
+
+````markdown
 <!-- HANDOFF-SCHEMA v3.0.0 producer=handoff -->
 # Context Handoff — {YYYY-MM-DD}
 
-Session summary for context continuity after clearing.
-
 ## First Steps (Read in Order)
+1. Read `CLAUDE.md` — project conventions and current phase
+2. Read `AGENTS.md` — operating policy
+3. Read `TODO.md` — task status and blockers
 
-1. Read CLAUDE.md — project context, conventions, current phase
-2. Read AGENTS.md — agent operating policy and command behavior
-3. Read TODO.md — task status, blockers, what's next
-4. {Additional files specific to current task}
-
-After reading these files, you'll have full context to continue.
-
-## Bootstrap Read Rule (Mandatory)
-
-If the user prompt only says "read HANDOFF.md", treat that as a bootstrap command for this list.
-
-- This is a `/pickup` bootstrap — prefer running `/pickup` to get the full
-  read-all + verify behavior.
-- Continue by reading every file in **First Steps** before replying.
-- Do not send interim "done/read handoff" summaries.
-- First substantive reply must include a read receipt:
-  - `- [x] <file> — <1-line takeaway>`
-  - one line per First Steps file
+## Bootstrap Read Rule
+Treat "read HANDOFF.md" as a `/pickup` bootstrap. Read every file in First Steps
+before replying. The first substantive reply lists one checked entry and
+one-line takeaway per file read, with missing required files identified.
 
 ## Session Summary
 
 ### What Was Done
-{Bullet points of completed work this session}
+{Completed work and which checks actually ran}
 
 ### Current State
-{Brief description of where things stand}
-- Files modified: {list}
-- Files created: {list}
-- Last commit: {hash} — {message}
+- Producer checkout: {absolute root, branch or detached state, and HEAD, or reason unavailable}
+- Recipient scope: {same checkout, named destination and revision, or unverified destination}
+- Changes to preserve: {uncommitted session changes and unrelated changes}
+- Last commit: {hash and message, or reason unavailable}
 
 ### What's Next
-{Specific next steps, in priority order}
-1. {First thing to do}
-2. {Second thing}
+1. {First authorized action, or decision needed to choose}
+2. {Next action and any dependency}
 
 ### Failed Approaches
-{Approaches tried that didn't work — prevents next session from repeating them}
-- Tried {X} — didn't work because {Y}
+{Relevant failed attempts, or N/A with a reason}
 
 ### Open Questions / Blockers
-{Any unresolved issues or decisions needed}
+{Unresolved scope or missing evidence and the specific action that depends on it}
 
 ### Key Context
-{Critical information that might not be in CLAUDE.md}
-- {Pattern or convention discovered}
-- {Gotcha or warning}
+{Essential decisions, constraints, and evidence cutoff, with any private details removed}
 
 ## Last Exchange (Verbatim)
-
-> Quoted character-for-character so the next session resumes exactly where this
-> one stopped. Do NOT paraphrase — this is the resume anchor `/pickup` reads first.
-> Budget: keep this section under ~1500 tokens; if the last response was very long,
-> quote the decision-bearing portion verbatim and summarize the rest in [brackets].
-> Redact secrets/credentials that appeared in the turn (replace with «redacted»).
-
 **Last user prompt:**
 ```
-{verbatim last user message}
+{available decision-bearing verbatim turns, safely redacted}
 ```
 
 **Last assistant response:**
 ```
-{verbatim last assistant message — or its decision-bearing excerpt if long}
+{available decision-bearing verbatim turns, safely redacted}
 ```
 
-**Load-bearing earlier directives** (verbatim, in order — standing instructions that still govern the work):
-1. "{quoted directive}"
-2. "{quoted directive}"
+**Load-bearing earlier directives:**
+{Available directives in order, or an explicitly labeled summary}
 
 ## Reference Files
+| File or source | Purpose and availability |
+|----------------|--------------------------|
+| {recipient-relative file} | {what it corroborates} |
+| {optional private source description} | Advisory — unavailable in recipient checkout; {reason} |
 
-| File | Purpose |
-|------|---------|
-| {path} | {description} |
+## Verify Inputs
+1. `{repo-relative file}` — {runnable check that uses it}
 
 ## Verify Block
-
-> Claims to re-check. `/pickup` runs these on resume before trusting the handoff's claims.
-> Format: `claim | check-command | expected`. List the load-bearing claims a
-> resuming agent must NOT trust blindly (build/test/health/branch state). Use N/A
-> with a reason only if there is genuinely nothing to verify.
-
 | Claim | Check command | Expected |
 |-------|---------------|----------|
-| On branch {branch}, HEAD {hash} | `git rev-parse --short HEAD` | {hash} |
-| {N tests passing} | `{test command}` | {expected result} |
-| {service/system healthy} | `{health-check command}` | {expected} |
+| Recipient checkout root | `git rev-parse --show-toplevel` | {confirmed root} |
+| Recipient branch | `git branch --show-current` | {confirmed branch} |
+| Recipient HEAD | `git rev-parse --verify HEAD` | {expected full hash} |
+| {claim with delivered evidence} | `{read-only check}` | {exact relevant observation} |
+| {claim dependent on absent evidence} | — | unverifiable here — {specific missing input} |
+````
+
+When the raw turns are unavailable, label them unavailable and include a
+faithful summary outside the verbatim blocks. If the working tree is detached,
+use a separate detached-state check such as `git rev-parse --abbrev-ref HEAD`
+expecting `HEAD`. When there is no Git checkout or no committed HEAD, mark
+the affected Git rows unavailable and verify the working directory and
+available files separately.
+
+## Confirmation
+
+```text
+Handoff written at {path}.
+
+Files updated
+- {artifact and any in-scope documentation changes}
+
+Recipient file check
+- {root inspected, confirmed manifest only, or producer-only evidence}
+- {unavailable inputs and effect on the next action}
+
+Last commit {hash and message, or reason unavailable}
+Ignore policy {local, shared, or off}
+
+To continue in the intended checkout, run /pickup or say "Read HANDOFF.md and continue".
 ```
 
-## Confirmation Output Template
+## Quick and emergency variants
 
-```
-Handoff complete.
-
-Files updated:
-- HANDOFF.md (created/updated)
-- {other files updated}
-- Ignore policy: {local|shared|off} ({.git/info/exclude|.gitignore|none})
-
-To continue:
-1. /clear to reset context
-2. Say: "/pickup" (or "Read HANDOFF.md and continue")
-
-Last commit: {hash} — {message}
-```
-
-## Emergency Handoff Template
-
-Abbreviated version for interrupted sessions. The verbatim Last Exchange matters
-*most* here — it captures the exact mid-task intent.
-
-```markdown
-<!-- HANDOFF-SCHEMA v3.0.0 producer=handoff -->
-# Context Handoff — {YYYY-MM-DD} (Emergency)
-
-Session interrupted mid-{task}. Resume from {exact point}.
-
-## First Steps (Read in Order)
-
-1. Read CLAUDE.md
-2. Read AGENTS.md
-3. Read TODO.md
-4. {File being actively edited}
-
-## State at Interruption
-- Working on: {task description}
-- Progress: {what was done vs what remains}
-- Last commit: {hash} — WIP: Interrupted — {brief context}
-
-## Last Exchange (Verbatim)
-**Last user prompt:**
-```
-{verbatim last user message}
-```
-**Last assistant response:**
-```
-{verbatim last assistant message or decision-bearing excerpt}
-```
-
-## Resume From
-{Exact instruction for where to pick up}
-```
-
-## Quick Handoff Template
-
-Lightweight version for small tasks (bug fix, config change, single-file edit):
-
-```markdown
-<!-- HANDOFF-SCHEMA v3.0.0 producer=handoff -->
-# Context Handoff — {YYYY-MM-DD}
-
-## First Steps (Read in Order)
-1. Read CLAUDE.md
-2. Read AGENTS.md
-3. {Primary file being worked on}
-
-## What Was Done
-{1-3 bullet points}
-
-## What's Next
-{1-2 bullet points}
-
-## Failed Approaches
-{Omit if nothing failed}
-
-## Last Exchange (Verbatim)
-**Last user prompt:**
-```
-{verbatim last user message}
-```
-**Last assistant response:**
-```
-{verbatim last assistant message or decision-bearing excerpt}
-```
-
-## Last Commit
-{hash} — {message}
-
-## Bootstrap Read Rule
-If prompt says "read HANDOFF.md", run `/pickup` (or read all First Steps files before replying; no interim one-file summary).
-```
-```
+Use the same canonical sections and recipient validation. Shorten the narrative
+to the completed change, current checkout state, and one or two resume steps.
+For an interruption, record the exact next file or action and whether its edits
+were left uncommitted. If an item is unknown, give the relevant reason.

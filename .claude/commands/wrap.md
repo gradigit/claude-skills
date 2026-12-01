@@ -1,9 +1,13 @@
-# /wrap
+---
+description: Run the wrap skill for an explicit session closeout.
+argument-hint: "[--quick] [--no-handoff | --with-fresh]"
+disable-model-invocation: true
+---
 
-Run the `wrap` skill as an explicit manual command.
+Follow the client-discovered `wrap` skill with the user arguments below. If the
+skill is unavailable, report that and stop. Parse the flags and use the skill's
+preflight, artifact validation, and stage reporting.
 
-## Contract
-- Trigger only from explicit user invocation (`/wrap`)
-- Do not auto-run from hooks unless user explicitly configures and documents that behavior
-- Default flow: syncing-docs → claude-md-improver (+ AGENTS parity mirror) → handoff
-- Optional: `--with-fresh` to append `/handoff-fresh --no-sync`
+<arguments>
+$ARGUMENTS
+</arguments>
