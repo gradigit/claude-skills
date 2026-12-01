@@ -5,6 +5,25 @@ All notable changes to this skill will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.2.0] - 2026-12-01
+
+### Added
+- Checks required reads and declared verification files from the recipient
+  checkout or a confirmed delivery manifest. The Python checker does not run
+  commands in the handoff.
+- Records how recipient scope was established and which unavailable evidence
+  still affects the next action.
+
+### Changed
+- Preserves essential decisions in the artifact while leaving producer-only
+  notes, transcripts, and private attachments outside First Steps and runnable
+  checks.
+- Keeps the schema v3.0.0 marker and Verify Block columns. Separates Git root,
+  branch, and HEAD checks and marks unavailable checks in the existing table.
+- Applies the same availability and scope contract to quick and emergency
+  handoffs. Limits commits to reviewed session paths, preserving unrelated
+  staged and unstaged changes.
+
 ## [3.1.2] - 2026-06-20
 
 ### Added

@@ -10,6 +10,8 @@ Opinionated workflow tools for [Claude Code](https://code.claude.com) that I bui
 bash <(curl -fsSL https://raw.githubusercontent.com/gradigit/claude-skills/main/install.sh)
 ```
 
+The one-line installer targets Claude Code. For Codex continuity skills, see [client-specific install paths](INSTALL.md#continuity-skills-by-client).
+
 Install everything non-interactively:
 
 ```bash
@@ -72,14 +74,16 @@ These four form a lifecycle: create a skill, update it as you iterate, audit it 
 
 | Skill | Version | Description |
 |-------|---------|-------------|
-| [handoff](.claude/skills/handoff/) | 3.0.0 | Creates HANDOFF.md so new sessions can pick up where the last one left off — incl. a verbatim last-exchange section and a machine-runnable verify block (defaults to local git-ignore for handoff artifacts) |
-| [handoff-fresh](.claude/skills/handoff-fresh/) | 1.10.0 | Builds a fork-safe onboarding bundle for a brand-new agent in forked/new-folder repos; OKF-lite bundle layout + verbatim/verify artifacts (defaults to local git-ignore for bundle artifacts) |
-| [pickup](.claude/skills/pickup/) | 1.0.0 | The **consumer** counterpart: reads whatever handoff/handoff-fresh/wrap wrote, enforces full read + receipts, replays the verbatim last exchange, and runs a verify-still-true gate before acting |
+| [handoff](.claude/skills/handoff/) | 3.2.0 | Creates HANDOFF.md so new sessions can pick up where the last one left off — incl. a verbatim last-exchange section and a machine-runnable verify block (defaults to local git-ignore for handoff artifacts) |
+| [handoff-fresh](.claude/skills/handoff-fresh/) | 1.11.0 | Builds a fork-safe onboarding bundle for a brand-new agent in forked/new-folder repos; OKF-lite bundle layout + verbatim/verify artifacts (defaults to local git-ignore for bundle artifacts) |
+| [pickup](.claude/skills/pickup/) | 1.3.0 | The **consumer** counterpart: reads whatever handoff/handoff-fresh/wrap wrote, enforces full read + receipts, replays the verbatim last exchange, and runs a verify-still-true gate before acting |
 | [syncing-docs](.claude/skills/syncing-docs/) | 2.6.0 | Detects drift between code and project state files, fixes owned docs (CLAUDE.md + AGENTS.md) |
 | [managing-doc-manifest](.claude/skills/managing-doc-manifest/) | 1.0.0 | Creates `.doc-manifest.yaml` — a registry of docs and their code references |
-| [wrap](.claude/skills/wrap/) | 1.4.0 | End-of-session coordinator: sync docs, run instruction-doc quality pass (CLAUDE.md + AGENTS.md), then handoff (optional fresh bundle) |
+| [wrap](.claude/skills/wrap/) | 1.6.0 | Coordinates available closeout stages and reports their verified results. Can request a fresh bundle. |
 
-During work, `syncing-docs` keeps documentation in sync with code changes. At the end of a session, `wrap` chains sync-docs → [claude-md-improver](https://github.com/anthropics/skills) (Anthropic plugin) → handoff. For forked/new-folder continuation by a brand-new agent, run `handoff-fresh` to generate a full onboarding bundle. To **resume** the next session, run `pickup` — the consumer counterpart to `wrap` that reads whichever artifact was produced (canonical `HANDOFF.md`, fresh bundle, or `FORGE-*`/CLAUDE.md pointers), enforces a full read with receipts, replays the verbatim last exchange, and verifies the handoff's claims are still true before acting. The bare "read HANDOFF.md" prompt routes to `pickup` so the default path gets the strong behavior.
+During work, `syncing-docs` keeps documentation in sync with code. At closeout, `wrap` runs the available docs sync, instruction-doc quality, and canonical handoff stages in order. The default artifact target is a root `HANDOFF.md` for continuing in the current checkout. Request `--with-fresh` to add a bundle for a fresh recipient. The report lists completed and unavailable stages, artifact paths, and actual validation results.
+
+In the next session, invoke `pickup` with the syntax below. It selects the applicable handoff, accounts for required reads, restores the captured exchange, and verifies state before action. “Read HANDOFF.md and continue” can activate pickup when the client exposes it for model invocation.
 
 Claude Code sessions are ephemeral, but project context shouldn't be. These skills maintain CLAUDE.md, AGENTS.md, TODO.md, HANDOFF.md, and `.doc-manifest.yaml` as persistent state files that survive `/clear` and crashes.
 
@@ -93,15 +97,20 @@ Born from a 100+-agent research and adversarial-review campaign: deep research o
 
 ## Explicit Commands and Hook Model
 
-- Canonical command entry points:
-  - `/sync-docs`
-  - `/handoff`
-  - `/handoff-fresh`
-  - `/pickup`
-  - `/wrap`
-  - `/okf`
-- These flows are manual by default. No implicit side-channel behavior is required.
-- Hook guidance and archive-first cleanup policy for deprecated auto-handoff hooks: see [HOOKS.md](HOOKS.md).
+Enter these in the client prompt:
+
+| Task | Claude Code | Codex |
+| ---- | ----------- | ----- |
+| Sync documents | `/syncing-docs` | `$syncing-docs` |
+| Write a canonical handoff | `/handoff` | `$handoff` |
+| Produce a fresh bundle | `/handoff-fresh` | `$handoff-fresh` |
+| Resume from an artifact | `/pickup` | `$pickup` |
+| Wrap up a session | `/wrap` | `$wrap` |
+| Wrap up and request a fresh bundle | `/wrap --with-fresh` | `$wrap --with-fresh` |
+
+These flows are manual by default. A client can select a skill from ordinary wording only when it is exposed for model invocation. See [hook guidance](HOOKS.md) for deprecated auto-handoff hooks.
+
+The Claude Code entry point for the OKF skill is `/okf`.
 
 ### Research
 
@@ -152,7 +161,7 @@ wrap ──→ syncing-docs ──→ managing-doc-manifest
   └──→ handoff-fresh ─────┤ (optional via --with-fresh)
                           │  writes artifacts
                           ▼
-              pickup (consumer) ◀── "read HANDOFF.md" routes here
+              pickup (consumer) ◀── explicit client skill entry
               reads HANDOFF.md / .handoff-fresh bundle / FORGE-* ,
               enforces full read + receipts, replays verbatim last
               exchange, runs verify-still-true gate
@@ -178,20 +187,20 @@ forge-research ──→ forge-claude-teams OR forge-codex-multiagent (platform 
 forge-builder ──→ forge-claude-teams OR forge-codex-multiagent (platform practices)
 ```
 
-`wrap` chains three skills sequentially by default, with an optional fourth step (`--with-fresh`) for `handoff-fresh`. If a dependency isn't installed, that step can be skipped — but the full workflow works best with all session management skills present.
+A full wrap requires dependencies the active client can invoke. Check the model-visible catalog even when the files are installed or a user command is visible. Wrap reports unavailable or failed stages and continues with independent ones. When the requested fresh producer can run, it follows its own prerequisite checks. Wrap passes `--no-sync` only after successful docs sync. If the fresh producer is unavailable or validation fails, the report can point to a still-valid canonical handoff. `--no-handoff` runs docs stages only and conflicts with `--with-fresh`.
 
 ### External dependencies
 
 | Dependency | Required by | Type | How to get it |
 |------------|-------------|------|---------------|
-| [claude-md-improver](https://github.com/anthropics/skills) | `wrap` (step 2) | Anthropic official plugin | Install from anthropics/skills |
+| [claude-md-improver](https://github.com/anthropics/claude-plugins-official/blob/main/plugins/claude-md-management/README.md) | Wrap instruction-doc quality | Anthropic official plugin | Claude Code `claude-md-management` plugin, or an enabled skill entry in the active client |
 
 ### Optional integrations
 
 - `syncing-docs` checks for an `architect/` directory (created by [forging-plans](https://github.com/gradigit/forging-workflow)). If it doesn't exist, this is silently skipped.
 - `handoff` references CLAUDE.md, AGENTS.md, TODO.md, and `architect/` files if present. None are required.
 - `handoff` and `handoff-fresh` default to `--ignore-mode local`, which writes `HANDOFF.md` and `.handoff-fresh/` into `.git/info/exclude` (local-only ignore). Use `--ignore-mode shared` to write ignore entries to `.gitignore`, or `--ignore-mode off` to disable.
-- `handoff-fresh` emits a fresh-agent bundle at `.handoff-fresh/current/` by default: `claude.md`, `agents.md`, `todo.md`, `handoff.md`, `context.md`, `reports.md`, `artifacts.md`, `state.md`, `prior-plans.md`, `read-receipt.md`, `session-log-digest.md`, `session-log-chunk.md`, `handoff-everything.md`. It also updates root `HANDOFF.md` as a bridge pointer to bundle handoff, supports an agent-internal `--validate-read-gate` preflight check before coding, enforces shared-context parity between bundle `claude.md` and `agents.md`, and keeps log continuity token-budgeted.
+- `handoff-fresh` emits a fresh-agent bundle at `.handoff-fresh/current/` by default: `claude.md`, `agents.md`, `todo.md`, `handoff.md`, `context.md`, `reports.md`, `artifacts.md`, `state.md`, `prior-plans.md`, `read-receipt.md`, `session-log-digest.md`, `session-log-chunk.md`, `handoff-everything.md`, and `index.md`. It also updates root `HANDOFF.md` as a bridge pointer to bundle handoff, supports an agent-internal `--validate-read-gate` preflight check before coding, enforces shared-context parity between bundle `claude.md` and `agents.md`, and keeps log continuity token-budgeted.
 
 ## Customization
 

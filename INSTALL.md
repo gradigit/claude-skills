@@ -4,6 +4,23 @@ Agent Skills for Claude Code: session management, skill tooling, research, and a
 
 Full skill descriptions and dependency graph: [README.md](README.md)
 
+## Continuity skills by client
+
+Copy the entire selected skill directories, including their supporting files,
+into the current project's or user's skill directory.
+
+| Client | Current project | All projects for this user | Invocation |
+| ------ | --------------- | -------------------------- | ---------- |
+| Claude Code | `.claude/skills/` | `~/.claude/skills/` | `/wrap`, `/pickup` |
+| Codex | `.agents/skills/` | `~/.agents/skills/` | `$wrap`, `$pickup` |
+
+Use the skill entry in the active client. Claude Code also supports its
+existing command wrappers. In Codex, use the named skill in the composer,
+including `$wrap --with-fresh` for the optional bundle. Check the target
+client's skill list in the project after copying. The model can only invoke
+dependencies exposed to it by that client, which is especially important for
+wrap. [Claude Code skills](https://code.claude.com/docs/en/skills), [Codex skill installation paths](https://developers.openai.com/api/reference/cli).
+
 ---
 
 ## For AI Agents
@@ -34,7 +51,8 @@ Use the chosen language for all questions, descriptions, and confirmations from 
 
 **Step 2 — Check installed state (silent)**
 
-Check `~/.claude/skills/` for any skills already installed from this repo. Compare versions against the repo. If any are installed, proceed to Step 3. Otherwise skip to Step 4.
+Check `~/.claude/skills/` for any skills already installed from this repo.
+For Codex continuity skills, use the Codex paths above. Compare versions against the repo. If any are installed, proceed to Step 3. Otherwise skip to Step 4.
 
 **Step 3 — Returning user (only if skills already installed)**
 
@@ -73,11 +91,13 @@ Ask (single select):
 [ ] .claude/skills/ — current project only
 ```
 
+For Codex continuity skills, use the corresponding Codex path from the table above.
+
 **Step 7 — Dependency resolution (silent)**
 
 Before installing, auto-resolve dependencies:
-- `wrap` requires `handoff`, `syncing-docs`, `managing-doc-manifest` — add any missing ones and tell the user
-- `wrap --with-fresh` additionally requires `handoff-fresh`
+- For a full `wrap`, include `handoff`, `syncing-docs`, and `managing-doc-manifest`. Check that the active client exposes the planned skill dependencies for model invocation. The instruction-doc quality stage also needs `claude-md-improver`, provided by the [Claude Code documentation plugin](https://github.com/anthropics/claude-plugins-official/blob/main/plugins/claude-md-management/README.md).
+- `wrap --with-fresh` also needs an enabled, model-invocable `handoff-fresh`. If a stage stays unavailable, tell the user what wrap can complete. Preserve existing skill overrides.
 - `updating-skills` works best with `auditing-skills` and `testing-skills` — add if missing and tell the user
 - If a skill dir already exists but is not from this repo, warn before overwriting
 
@@ -85,12 +105,12 @@ Before installing, auto-resolve dependencies:
 
 Copy each selected skill directory to the chosen location. For each skill being overwritten, show the version change (e.g. `handoff` 2.4.0 → 2.5.0).
 
-Also copy matching command entry files from `.claude/commands/` when present so slash-command paths stay explicit.
+In Claude Code, also copy matching command entry files from `.claude/commands/` when present.
 
 For forge skills: also copy `.claude/agents/forge-*.md` to the user's `~/.claude/agents/` (or `.claude/agents/`).
 
 **Step 9 — Post-install summary**
 
-List every installed skill with its slash command (e.g. `/handoff`, `/study`). For users who chose full or basic explanation, show one example prompt per skill. End with:
+List each installed skill with the invocation for the selected client, such as `/handoff` in Claude Code or `$handoff` in Codex. Confirm which wrap dependencies the client exposes. For users who chose full or basic explanation, show one example prompt per skill. End with:
 
-> "To get updates or install more skills later, just paste this repo link into Claude again."
+> "To get updates or install more skills later, paste this repo link into your client again."

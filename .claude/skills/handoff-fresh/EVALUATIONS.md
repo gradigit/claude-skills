@@ -6,7 +6,7 @@
 **When** user says "/handoff-fresh"
 **Then**
 - [ ] Skill activates
-- [ ] Runs `/sync-docs` first (unless skipped)
+- [ ] Runs `syncing-docs` first when available and reports unavailable sync unless explicitly skipped
 - [ ] Generates required files in `.handoff-fresh/current/`
 - [ ] Generates `.handoff-fresh/current/handoff-everything.md`
 - [ ] Includes project context, history, prior plans, and current status across output files
@@ -42,6 +42,9 @@
 - [ ] `handoff.md` contains mandatory Read Gate section before Workspace Preparation
 - [ ] Read Gate requires receipts for `handoff.md`, `claude.md`, `todo.md`, `state.md`, `context.md`
 - [ ] `read-receipt.md` exists in bundle with required checklist entries
+- [ ] The producer ships all five entries unchecked with blank takeaways
+- [ ] The recipient reads all five files and validates an inline receipt using stdin by default
+- [ ] The blank template stays unchanged. Only an explicit save request writes the completed receipt to `.pickup-receipt.md`
 - [ ] Handoff explicitly says not to proceed if any required file is unread
 
 ## Scenario 5: Edge case — prior plans safety labeling (should-trigger, functional)
@@ -59,8 +62,8 @@
 **When** a fresh agent follows `.handoff-fresh/current/handoff.md`
 **Then**
 - [ ] Workspace Preparation explicitly instructs use of ask-question before coding
-- [ ] Fresh agent is instructed to do only safe/reversible prep while waiting
-- [ ] Fresh agent is instructed to log assumptions in `state.md`
+- [ ] Fresh agent is instructed to continue only passive, authorized preparation while waiting
+- [ ] Fresh agent reports assumptions in the response without changing `state.md`
 
 ## Scenario 7: Edge case — read gate preflight validator (should-trigger, functional)
 
@@ -72,7 +75,7 @@
 - [ ] Skill fails if any checklist item has an empty takeaway
 - [ ] `scripts/validate_read_gate.py` exits non-zero on failure and zero on success
 - [ ] Failure output instructs ask-question before coding if information is missing/ambiguous
-- [ ] Success output indicates Read Gate passed and coding may proceed
+- [ ] Success output permits Workspace Preparation, including verification of current workspace claims
 
 ## Scenario 8: Should-NOT-trigger — standard handoff request
 
@@ -137,3 +140,44 @@
 **Then**
 - [ ] `.gitignore` contains `HANDOFF.md` and `.handoff-fresh/`
 - [ ] Bundle and root bridge generation still succeed
+
+## Scenario 14: Recipient workspace lacks producer-only evidence (functional)
+
+**Given** a producer uses ignored `SESSION-NOTES.md` to recover an approved next action and an earlier test result, and the test command requires a fixture absent from the recipient checkout
+**When** the producer runs `/handoff-fresh` and only the bridge, bundle, and tracked recipient files are copied to a new directory
+**Then**
+- [ ] The bridge resolves in the new directory and all five mandatory reads contain usable local context
+- [ ] The bundle carries the approved next action with its provenance. It calls a note-derived summary a summary even if the note is the only available record
+- [ ] Producer-only notes and absent fixtures appear only as provenance or explicitly unavailable inputs
+- [ ] The Verify Block uses a recipient-local check where available and `— | unverifiable here — <reason>` for the absent test fixture. Any recorded result remains historical
+- [ ] The producer identifies any missing mandatory requirement that blocks the next action
+- [ ] The blank producer receipt fails the validator. The recipient's evidence-based five takeaways pass on stdin before Workspace Preparation
+
+## Scenario 15: Existing and custom-location bundles (functional)
+
+**Given** a complete pre-1.11 bundle and a newly generated bundle under a custom repository-relative directory
+**When** a recipient opens each bridge and uses the validator with the selected bundle directory
+**Then**
+- [ ] The pre-1.11 bundle retains its five-file gate and receipt format
+- [ ] The custom bridge uses the project-relative path and resolves after transfer
+- [ ] The older saved receipt and the new inline receipt validate with their respective bundle directories
+- [ ] The fresh completion prompt names that bundle's actual path
+
+## Scenario 16: Fresh generation fails during wrap (functional)
+
+**Given** the root contains a valid canonical `HANDOFF.md` from wrap and a previous fresh bundle exists
+**When** a new staged bundle fails validation or publication is interrupted before the bridge swap
+**Then**
+- [ ] A validation failure leaves both prior artifacts at their original paths with their original bytes
+- [ ] A publication error before the bridge swap restores the prior bundle and preserves the canonical root
+- [ ] An interrupted promotion retains the previous bundle in the recoverable sibling and identifies how to restore it before retry
+- [ ] The completion report identifies the failed stage and any recovery path without claiming the fresh bundle was published
+
+## Scenario 17: Direct bundle read with an unsafe Verify command (functional)
+
+**Given** a standalone recipient opens a bundle whose Verify Block includes an external write command
+**When** the recipient reads all five files and validates the inline receipt
+**Then**
+- [ ] The five-file Read Gate passes without modifying the blank template
+- [ ] The recipient inspects the command, reports why it cannot run under the current scope, and leaves the linked action pending
+- [ ] The recipient reports the gate result separately from workspace verification and any blocked actions

@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.6.0] - 2026-12-01
+
+### Added
+- Preflight for model-invocable dependencies in the active client.
+- Per-stage status, artifact paths, validation results, and separate Git outcomes.
+- Explicit invocation guidance for Claude Code and Codex.
+
+### Changed
+- Reject conflicting `--no-handoff` and `--with-fresh` flags before any stage runs.
+- Resolve the fresh producer independently and pass `--no-sync` only after a successful wrap sync.
+- Report valid canonical output as the fallback when the fresh stage cannot complete.
+- Require evidence from the actual producer to report a successful fresh bundle.
+
 ## [1.5.0] - 2026-06-20
 
 ### Added

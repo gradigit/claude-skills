@@ -4,41 +4,46 @@ Templates used by the pickup skill. Referenced from SKILL.md.
 
 ## Read Receipt (first substantive reply)
 
-One line per required file. This is the agent's **first** substantive reply after
-reading — not an interim one-file summary.
+One line per required file. After resolving scope, lead the first substantive
+resume reply with the artifact's read directive and this session's receipt.
 
 ```
 ## Read Receipt
-- [x] <file> — <one-line takeaway>
-- [x] <file> — <one-line takeaway>
-- [x] <file> — <one-line takeaway>
+- [x] `docs/architecture.md` — The auth client owns cookie refresh.
+- [x] `server/auth/config.py` — The current session timeout is 30 minutes.
+- [ ] `notes/replay.md` — Missing in the recipient checkout.
+
+Receipt validation: incomplete (2 of 3 reads supported).
 ```
 
-Rules:
-- Every required file from the chosen artifact's First Steps / bundle Read Gate.
-- Takeaway must be specific (not empty, not `-`, not a `<placeholder>`).
-- Validated by `scripts/validate_read_gate.py` (exit 0 PASS / 1 FAIL).
+- Include every required path from the selected First Steps or bundle Read Gate.
+- Check a row after opening that exact file and reading its contents.
+- Keep directory components and case. Resolve relative paths against the
+  handoff's directory, the bundle directory, or the explicit-list working
+  directory as applicable.
+- Validate the current receipt via `scripts/validate_read_gate.py --receipt -`
+  with the corresponding read-list selector. Report the observed status.
 
 ## Verify-Gate Report
 
 ```
-## Verify Gate (<advisory | blocking>)
-Stakes: <low | high> — <reason, e.g. "next action writes code" / "live monitor referenced">
+## Verify Gate
+Next action: <action and its prerequisites>
 
-| Claim | Check | Expected | Actual | Result |
-|-------|-------|----------|--------|--------|
-| {claim} | {command} | {expected} | {actual} | PASS / DRIFT |
+| Claim | Observed evidence or reason unavailable | Result | Effect on next action |
+|-------|-----------------------------------------|--------|-----------------------|
+| {claim} | {sanitized current evidence} | PASS / DRIFT / UNVERIFIED | {none or prerequisite blocked} |
 
-Verdict: <all checks pass | N drift items — blocking | advisory only>
+Verdict: <next action supported, or specific unmet prerequisite>
 ```
 
-If the producer supplied no Verify Block, derive the rows from the advisory
-checklist (First-Steps files exist, tree clean, HEAD matches "Last commit",
-bundle-vs-source freshness, basis-diff).
+If the producer supplied no Verify Block, derive relevant passive checks from
+First Steps file presence, checkout root, branch, HEAD and any basis fingerprint.
+State advisory limitations and block only actions that depend on the missing evidence.
 
 ## Resume Contract (final output)
 
-```
+````
 ## Pickup — Resume Contract
 
 1. RESUME TARGET — {artifact chosen} (date {YYYY-MM-DD}, commit {hash}).
@@ -58,10 +63,11 @@ bundle-vs-source freshness, basis-diff).
 4. FALLBACK PATH — {none — handoff found | bundle | canonical | FORGE/CLAUDE pointer | era N}
 
 5. BLOCKERS / DRIFT FLAGS
-   - {failed verify check / missing file / timestamp divergence / no-verbatim-captured}
+   - {specific blocker, if any}
+   - {separate advisory limitations, if any}
    OPEN DECISIONS (surfaced from handoff):
    - {decision the handoff left for the user, if any}
-```
+````
 
 ## Drift / Staleness Flag (inline)
 
