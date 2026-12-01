@@ -196,15 +196,21 @@ def main() -> int:
             if not root.is_dir():
                 raise ValueError("recipient root must be a directory")
             if projected:
-                final_bundle = (root / bundle_path).resolve()
+                final_path = root / bundle_path
+                final_bundle = final_path.resolve()
                 if not final_bundle.is_relative_to(root) or final_bundle == root:
                     raise ValueError("final bundle must resolve inside the recipient checkout")
+                if final_bundle != final_path:
+                    raise ValueError("final bundle must keep its checkout-relative path without symlink aliases")
                 if final_bundle.exists() and not final_bundle.is_dir():
                     raise ValueError("final bundle path must be a directory")
                 if stage.is_relative_to(final_bundle) or final_bundle.is_relative_to(stage):
                     raise ValueError("staged and final bundle directories must be separate")
+                final_bridge = root / "HANDOFF.md"
+                if final_bridge.is_symlink():
+                    raise ValueError("final HANDOFF.md must not be a symlink")
                 draft_bridge = args.staged_bridge.resolve()
-                if draft_bridge == (root / "HANDOFF.md").resolve():
+                if draft_bridge == final_bridge:
                     raise ValueError("staged and final bridge paths must be separate")
                 if draft_bridge.is_relative_to(final_bundle) or draft_bridge.is_relative_to(stage):
                     raise ValueError("staged bridge must be outside staged and final bundle directories")

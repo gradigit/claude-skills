@@ -175,6 +175,33 @@ class RecipientFilesTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("resolve inside the recipient checkout", result.stderr)
 
+    def test_projected_bundle_cannot_alias_another_checkout_path(self):
+        stage, _, required, projection = self.fresh_projection("handoffs/release")
+        prior = self.recipient / "prior" / "release"
+        shutil.copytree(stage, prior)
+        parent = self.recipient / "handoffs"
+        parent.symlink_to("prior", target_is_directory=True)
+        with self.subTest(link="ancestor"):
+            result = self.check(NO_INPUTS + VERIFY, *required, *projection, artifact_path=stage / "state.md")
+            self.assertEqual(result.returncode, 2, result.stdout)
+            self.assertIn("keep its checkout-relative path", result.stderr)
+
+        parent.unlink()
+        parent.mkdir()
+        (parent / "release").symlink_to("../prior/release", target_is_directory=True)
+        with self.subTest(link="final bundle"):
+            result = self.check(NO_INPUTS + VERIFY, *required, *projection, artifact_path=stage / "state.md")
+            self.assertEqual(result.returncode, 2, result.stdout)
+            self.assertIn("keep its checkout-relative path", result.stderr)
+
+    def test_projected_bridge_cannot_replace_an_existing_symlink(self):
+        stage, _, required, projection = self.fresh_projection("handoffs/release")
+        (self.recipient / "prior.md").write_text("Previous handoff\n", encoding="utf-8")
+        (self.recipient / "HANDOFF.md").symlink_to("prior.md")
+        result = self.check(NO_INPUTS + VERIFY, *required, *projection, artifact_path=stage / "state.md")
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("final HANDOFF.md must not be a symlink", result.stderr)
+
     def test_projected_bridge_must_survive_bundle_renames(self):
         bundle_path = ".handoff-fresh/current"
         stage, bridge, required, projection = self.fresh_projection(bundle_path)
