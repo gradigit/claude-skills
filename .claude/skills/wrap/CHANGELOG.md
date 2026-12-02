@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.7.0] - 2026-12-03
+
+### Changed
+- A stage that needs the user's decision (approving instruction-doc changes, an ambiguous scope, keeping an artifact, committing) asks during the run with the client's question tool, applies the answer and finishes. A declined proposal completes its stage as "declined".
+- A pending approval is never the reason for "Wrap incomplete"; that is reserved for failed, unavailable or genuinely blocked stages.
+
+### Why
+Two consecutive wraps ended "incomplete" only because the instruction-doc proposal waited for approval in the report. The user expects a wrap to finish so they can clear context and run `/pickup`.
+
 ## [1.6.0] - 2026-12-01
 
 ### Added

@@ -79,7 +79,7 @@ These four form a lifecycle: create a skill, update it as you iterate, audit it 
 | [pickup](.claude/skills/pickup/) | 1.3.0 | The **consumer** counterpart: reads whatever handoff/handoff-fresh/wrap wrote, enforces full read + receipts, replays the verbatim last exchange, and runs a verify-still-true gate before acting |
 | [syncing-docs](.claude/skills/syncing-docs/) | 2.6.0 | Detects drift between code and project state files, fixes owned docs (CLAUDE.md + AGENTS.md) |
 | [managing-doc-manifest](.claude/skills/managing-doc-manifest/) | 1.0.0 | Creates `.doc-manifest.yaml` — a registry of docs and their code references |
-| [wrap](.claude/skills/wrap/) | 1.6.0 | Coordinates available closeout stages and reports their verified results. Can request a fresh bundle. |
+| [wrap](.claude/skills/wrap/) | 1.7.0 | Coordinates available closeout stages and reports their verified results. Can request a fresh bundle. |
 
 During work, `syncing-docs` keeps documentation in sync with code. At closeout, `wrap` runs the available docs sync, instruction-doc quality, and canonical handoff stages in order. The default artifact target is a root `HANDOFF.md` for continuing in the current checkout. Request `--with-fresh` to add a bundle for a fresh recipient. The report lists completed and unavailable stages, artifact paths, and actual validation results.
 

@@ -82,3 +82,15 @@ Also exercise this scenario with a successful docs sync and only handoff-fresh d
 - [ ] Reports the commit failure separately from the canonical artifact result.
 - [ ] Reports the fresh validation failure, even if a bundle directory exists.
 - [ ] Reports wrap as incomplete. Offers the canonical fallback only after checking that its path still holds a valid canonical artifact.
+
+## Scenario 9: A stage needs the user's decision (functional)
+
+**Given** a checkout without CLAUDE.md or AGENTS.md, so the instruction-doc quality stage proposes creating them
+**When** the user invokes wrap
+**Then**
+
+- [ ] Asks with the client's question tool during the quality stage, recommended option first, before the handoff is written.
+- [ ] On approval, creates the files, keeps shared context identical, verifies them, and reports the stage complete.
+- [ ] On decline, writes nothing and reports the stage complete as declined.
+- [ ] Does not end the report with an open question and does not report **Wrap incomplete** because of the decision.
+- [ ] The handoff records the decision, not a pending approval.
