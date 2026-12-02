@@ -14,7 +14,7 @@ description: Per-endpoint withdrawal rate caps and the 429 backoff contract for 
 tags: [okx, rate-limits]
 source: https://www.okx.com/docs-v5/
 timestamp: 2026-07-08
-status: verified
+status: stable
 ```
 
 Field rules (`type`, `title`, `description` REQUIRED; the rest optional):

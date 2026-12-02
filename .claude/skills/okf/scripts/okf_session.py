@@ -14,10 +14,13 @@ usage:
       marked `distilled` when the wiki's log.md names the session id, or `distilled to <ts> + newer turns`
       when the log line says `through <ts>` and the session has turns after that.
   okf_session.py render <id | id-prefix | current | latest | path.jsonl> [--repo DIR] [--out DIR]
-                        [--split-tokens N] [--since ISO-TIMESTAMP]
+                        [--split-tokens N] [--since ISO-TIMESTAMP] [--brief | --conversation]
       writes numbered markdown (user and assistant text whole, tool calls and results truncated, text the
       agent runtime injected labelled `injected:<tag>`), split into parts of about N tokens (default
       100000), and prints a JSON summary with the part paths and `ended` (use it as the log's `through`).
+      For sessions whose full render runs to many parts: --brief drops tool output, turns each run of tool calls
+      into one line of counts and clips Codex progress notes ("commentary") to 300 characters; --conversation
+      keeps only user turns and final assistant text. Turn numbers are the full render's in every mode.
   okf_session.py clean  [<session-id> | --all] [--out DIR]
       deletes renders made by this script.
 """
@@ -26,6 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 TOOL_IN, TOOL_OUT, INJECTED = 600, 800, 300
+BRIEF_PROGRESS = 300  # --brief: tool runs as counts, no tool output, Codex progress notes clipped
 HOME = Path(os.environ.get("HOME", str(Path.home())))
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", str(HOME / ".claude"))) / "projects"
 CODEX_DIR = Path(os.environ.get("CODEX_HOME", str(HOME / ".codex")))
@@ -241,7 +245,10 @@ def _text(c):
     return "\n".join(b.get("text", "") for b in c or [] if isinstance(b, dict) and b.get("type") in (None, "text", "input_text"))
 
 
-def render(paths):
+def render(paths, mode="full"):
+    """Turns as (role, text, timestamp, number). Numbers come from the full render in every mode, so a citation
+    `turns [n]` means the same turn whichever view was read."""
+    tin, tout = TOOL_IN, TOOL_OUT
     turns, meta = [], {"first": None, "last": None, "cwd": None, "agent": None}
     seen, queued, user_texts = set(), [], set()
 
@@ -307,12 +314,12 @@ def render(paths):
                                 if o["type"] == "user":
                                     user_texts.add(b["text"].strip())
                         elif t == "tool_use":
-                            add("tool-call", f"{b.get('name')}: {clip(b.get('input'), TOOL_IN)}", ts)
+                            add("tool-call", f"{b.get('name')}: {clip(b.get('input'), tin)}", ts)
                         elif t == "tool_result":
                             r = b.get("content")
                             if isinstance(r, list):
                                 r = "\n".join(x.get("text", "") for x in r if isinstance(x, dict))
-                            add("tool-result", clip(r or "", TOOL_OUT), ts)
+                            add("tool-result", clip(r or "", tout), ts)
                     continue
                 p = o.get("payload") or {}  # Codex
                 if o.get("type") == "session_meta":
@@ -332,14 +339,50 @@ def render(paths):
                             if m and m.group(1) not in USER_TAGS:  # runtime-injected: skills, notifications, context
                                 add(f"injected:{m.group(1)}", clip(s, INJECTED), ts)
                                 continue
-                        if role in ("user", "assistant"):
+                        if role == "assistant" and p.get("phase") == "commentary":  # Codex progress notes
+                            add("assistant-progress", txt, ts)
+                        elif role in ("user", "assistant"):
                             add(role, txt, ts)
                     elif pt in ("function_call", "custom_tool_call", "local_shell_call"):
-                        add("tool-call", f"{p.get('name', pt)}: {clip(p.get('arguments') or p.get('input') or p.get('action'), TOOL_IN)}", ts)
+                        add("tool-call", f"{p.get('name', pt)}: {clip(p.get('arguments') or p.get('input') or p.get('action'), tin)}", ts)
                     elif pt in ("function_call_output", "custom_tool_call_output"):
-                        add("tool-result", clip(p.get("output", ""), TOOL_OUT), ts)
+                        add("tool-result", clip(p.get("output", ""), tout), ts)
     drop = {i for i in queued if i < len(turns) and turns[i][1] in user_texts}
     turns = [t for i, t in enumerate(turns) if i not in drop]
+    turns = [[r, x, ts, n] for n, (r, x, ts) in enumerate(turns, 1)]
+    if mode in ("conversation", "brief"):  # runtime-injected boilerplate repeats every turn: keep its first copy
+        seen_inj, kept = set(), []
+        for t_ in turns:
+            if t_[0].startswith("injected:"):
+                if t_[1] in seen_inj:
+                    continue
+                seen_inj.add(t_[1])
+            kept.append(t_)
+        turns = kept
+    if mode == "conversation":
+        turns = [t_ for t_ in turns if t_[0] not in ("tool-call", "tool-result", "assistant-progress")]
+    elif mode == "brief":  # tool output dropped; a run of tool calls becomes one line of counts
+        merged, run = [], []
+
+        def flush():
+            if run:
+                names = {}
+                for r in run:
+                    k = r[1].split(":", 1)[0]
+                    names[k] = names.get(k, 0) + 1
+                merged.append(["tools", f"{len(run)} call(s): " + ", ".join(f"{k} ×{v}" for k, v in names.items()),
+                               run[0][2], run[0][3]])
+                run.clear()
+        for t_ in turns:
+            if t_[0] == "tool-call":
+                run.append(t_)
+            elif t_[0] != "tool-result":
+                flush()
+                if t_[0] == "assistant-progress":
+                    t_ = [t_[0], clip(t_[1], BRIEF_PROGRESS), t_[2], t_[3]]
+                merged.append(t_)
+        flush()
+        turns = merged
     return [tuple(t) for t in turns], meta
 
 
@@ -421,7 +464,9 @@ def _opts(args, spec):
 
 
 def cmd_render(args, root):
-    o, rest = _opts(args, {"--out": True, "--split-tokens": True, "--repo": True, "--since": True})
+    o, rest = _opts(args, {"--out": True, "--split-tokens": True, "--repo": True, "--since": True, "--brief": False,
+                           "--conversation": False})
+    mode = "conversation" if "--conversation" in o else "brief" if "--brief" in o else "full"
     target = rest[0] if rest else None
     if not target:
         raise SystemExit("usage: okf_session.py render <id|current|latest|path.jsonl> [--out DIR] [--split-tokens N] [--since TS]")
@@ -433,15 +478,20 @@ def cmd_render(args, root):
     if inside(out_dir, root):
         raise SystemExit("okf-session: refusing to write a transcript inside the repository; choose an --out outside it")
     paths, sid = resolve(target, root)
-    turns, meta = render(paths)
+    turns, meta = render(paths, mode)
     since = o.get("--since")
     if since:
         turns = [t for t in turns if t[2] and t[2] > since]
     private_dir(str(out_dir), "--out" not in o)
+    if "--out" in o and hasattr(os, "getuid") and os.stat(out_dir).st_mode & 0o077:
+        print(f"okf-session: warning: {out_dir} is readable by other users; the transcript files are 0600, but "
+              f"prefer a private directory (chmod 700)", file=sys.stderr)
     head = (f"{HEADER}\nagent: {meta['agent']}\nsession: {sid}\nworking directory: {meta['cwd']}\n"
             f"started: {meta['first']}\nended: {meta['last']}\nturns: {len(turns)}\n"
+            + ({"brief": "mode: brief (tool output dropped, tool runs as counts, Codex progress notes clipped)\n",
+                "conversation": "mode: conversation (user turns and final assistant text only; no tools, no progress notes)\n"}.get(mode, ""))
             + (f"only turns after: {since}\n" if since else ""))
-    blocks = [f"## [{n}] {role} ({(ts or '')[:16]})\n\n{text}\n" for n, (role, text, ts) in enumerate(turns, 1)]
+    blocks = [f"## [{n}] {role} ({(ts or '')[:16]})\n\n{text}\n" for role, text, ts, n in turns]
     parts, cur, size = [], [], 0
     for b in blocks:
         if cur and size + len(b) // 4 > split:
@@ -449,8 +499,8 @@ def cmd_render(args, root):
         cur.append(b); size += len(b) // 4
     if cur or not parts:
         parts.append(cur)
-    safe = re.sub(r"[^A-Za-z0-9._-]", "_", sid)
-    _remove(out_dir, safe)  # this script's earlier render of the same session; stale parts would mislead a reader
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", sid) + ("" if mode == "full" else "." + mode)
+    _remove(out_dir, safe)  # this mode's earlier render of the session; other modes' files stay for searching
     out = []
     for k, chunk in enumerate(parts, 1):
         p = out_dir / (f"{safe}.md" if len(parts) == 1 else f"{safe}.part{k}of{len(parts)}.md")
@@ -458,7 +508,7 @@ def cmd_render(args, root):
         out.append(str(p))
     chars = sum(len(t[1]) for t in turns)
     print(json.dumps({"session": sid, "agent": meta["agent"], "cwd": meta["cwd"], "started": meta["first"],
-                      "ended": meta["last"], "since": since, "turns": len(turns),
+                      "ended": meta["last"], "since": since, "mode": mode, "turns": len(turns),
                       "user_turns": sum(t[0] == "user" for t in turns), "approx_tokens": chars // 4,
                       "rollout_files": len(paths), "parts": out}, indent=1))
 
@@ -486,7 +536,8 @@ def cmd_clean(args, root):
     if "--all" in o:
         n = _remove(out_dir)
     elif rest:
-        n = _remove(out_dir, re.sub(r"[^A-Za-z0-9._-]", "_", rest[0]))
+        s = re.sub(r"[^A-Za-z0-9._-]", "_", rest[0])
+        n = sum(_remove(out_dir, s + m) for m in ("", ".brief", ".conversation"))
     else:
         raise SystemExit("usage: okf_session.py clean <session-id> | --all [--out DIR]")
     if "--out" not in o:
@@ -537,7 +588,7 @@ def cmd_list(args, root):
 
 
 def main(argv):
-    if not argv or argv[0] in ("-h", "--help", "help"):
+    if not argv or argv[0] == "help" or "-h" in argv or "--help" in argv:
         print(__doc__)
         return 0
     root = repo_root(argv[argv.index("--repo") + 1] if "--repo" in argv and argv.index("--repo") + 1 < len(argv) else os.getcwd())

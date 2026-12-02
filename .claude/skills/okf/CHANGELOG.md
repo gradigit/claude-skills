@@ -1,5 +1,29 @@
 # Changelog — okf skill
 
+## 2.4.0 (2026-12-03)
+
+From the first real `/okf distill` of a long Codex session (61 user turns, 50,674 turns, ~3.95M tokens rendered
+in full): a fresh agent followed SKILL.md alone, kept a friction log, and an independent check of 20 claims it
+wrote found 19 supported and 1 wrong. Suite 224 → 230.
+
+- **Render modes for long sessions.** `render --conversation` keeps only user turns and final assistant text
+  (that session: one ~84k-token part instead of 45); `--brief` drops tool output, turns each run of tool calls
+  into one line of counts and clips Codex progress notes. Tool output was 87% of the full render. Turn numbers
+  are the full render's in every mode, so citations match whichever view was read. Each mode keeps its own files
+  (a conversation render no longer deletes the full one); `clean <id>` removes all of them. Repeated identical
+  runtime boilerplate (Codex Goal context) is kept once in the smaller views. Codex progress notes are labelled
+  `assistant-progress`.
+- **Distill steps:** read the conversation view whole, then confirm counts, values and status lines in the full
+  render (the wrong claim was a count of failures, two instead of three, read from the conversation view); a new
+  step re-checks counts, dates, status lines and that each cited source says what its sentence says; subagent
+  results are clipped stubs, read them where the repo committed them; record runtime repetition once; where the
+  session committed its findings, the yield is routing tables, the user's words and process lessons; list repo
+  docs the transcript contradicts for the user instead of editing them; the log line names the session's start
+  date and a multi-day session cites `<start>→<end>`; distilling into a repo other than the session's project
+  dir, its write-time hooks do not fire, so log and lint by hand.
+- **Fixes:** `--help` on any subcommand exits 0; `render` warns when an `--out` directory is readable by others;
+  reference.md's frontmatter example says `status: stable`, not the pre-0.3 `verified`.
+
 ## 2.3.0 (2026-12-03)
 
 Fixes from an independent review of 2.2.0 (`/okf distill`) the same day, each with a regression test that fails

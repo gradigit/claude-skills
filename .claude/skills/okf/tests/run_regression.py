@@ -1264,6 +1264,57 @@ if sys.version_info >= (3, 14):
     md = open(json.loads(out)["parts"][0]).read() if code == 0 else ""
     check("okf_session reads a compressed .zst Codex rollout (Python 3.14+)", "ZST-TEXT" in md, out + md[:300])
 
+# render modes for long sessions: --brief and --conversation keep the full render's turn numbers
+mid = "01a50000-aaaa-7bbb-8ccc-888888888888"
+cm = [{"type": "session_meta", "timestamp": "2026-12-08T00:00:00Z", "payload": {"id": mid, "cwd": root, "source": "cli"}}]
+def _ri(ts, payload): return {"type": "response_item", "timestamp": ts, "payload": payload}
+cm += [_ri("2026-12-08T00:00:01Z", {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Use the probe profile."}]}),
+       _ri("2026-12-08T00:00:02Z", {"type": "message", "role": "assistant", "phase": "commentary", "content": [{"type": "output_text", "text": "PROGRESS " + "p" * 900}]}),
+       _ri("2026-12-08T00:00:03Z", {"type": "function_call", "name": "exec_command", "arguments": "{\"cmd\":\"rg probe\"}"}),
+       _ri("2026-12-08T00:00:04Z", {"type": "function_call_output", "output": "TOOL-OUTPUT-TEXT"}),
+       _ri("2026-12-08T00:00:05Z", {"type": "function_call", "name": "exec_command", "arguments": "{\"cmd\":\"ls\"}"}),
+       _ri("2026-12-08T00:00:06Z", {"type": "function_call", "name": "apply_patch", "arguments": "PATCH"}),
+       _ri("2026-12-08T00:00:07Z", {"type": "message", "role": "assistant", "phase": "final_answer", "content": [{"type": "output_text", "text": "FINAL: probe profile set."}]})]
+w(fake, ".codex/sessions/2026/12/08/rollout-2026-12-08T09-00-00-%s.jsonl" % mid, "\n".join(json.dumps(x) for x in cm) + "\n")
+def _render_md(*extra):
+    c, o = _ses("render", mid[:13], "--out", os.path.join(outdir, "m" + "".join(extra)), *extra)
+    return (open(json.loads(o)["parts"][0]).read() if c == 0 else o), o
+full, _ = _render_md()
+brief, _ = _render_md("--brief")
+conv, oj = _render_md("--conversation")
+fin_n = re.search(r"## \[(\d+)\] assistant .*\n\nFINAL", full)
+check("okf_session --conversation keeps user turns and final answers only, with the full render's turn numbers",
+      "Use the probe profile." in conv and "FINAL: probe profile set." in conv and "PROGRESS" not in conv
+      and "TOOL-OUTPUT" not in conv and "exec_command" not in conv and fin_n is not None
+      and ("## [%s] assistant" % fin_n.group(1)) in conv and json.loads(oj)["mode"] == "conversation", conv[:500])
+check("okf_session --brief drops tool output, turns a run of tool calls into one line of counts, clips progress notes",
+      "TOOL-OUTPUT" not in brief and "3 call(s): exec_command ×2, apply_patch ×1" in brief and "rg probe" not in brief
+      and "assistant-progress" in brief and "p" * 400 not in brief and "FINAL: probe profile set." in brief, brief[:800])
+check("okf_session full render labels Codex progress notes 'assistant-progress', final answers 'assistant'",
+      "assistant-progress" in full and "TOOL-OUTPUT-TEXT" in full and fin_n is not None, full[:600])
+
+# modes keep their own files; clean <id> removes all of them; --help exits 0; repeated injected boilerplate collapses
+md_dir = tempfile.mkdtemp(prefix="okf-reg-modes-")
+c1, o1 = _ses("render", mid[:13], "--out", md_dir)
+c2, o2 = _ses("render", mid[:13], "--out", md_dir, "--conversation")
+both = c1 == 0 and c2 == 0 and all(os.path.exists(x) for x in json.loads(o1)["parts"] + json.loads(o2)["parts"])
+c3, o3 = _ses("clean", mid, "--out", md_dir)
+check("okf_session renders of different modes coexist, and clean <id> removes every mode's files",
+      both and c3 == 0 and not [f for f in os.listdir(md_dir) if f.endswith(".md")], o1 + o2 + o3)
+c4, o4 = _ses("render", "--help")
+check("okf_session render --help prints usage and exits 0", c4 == 0 and "usage" in o4, o4[:200])
+gid = "01a50000-aaaa-7bbb-8ccc-999999999999"
+boiler = "<codex_internal_context>Continue working toward the active thread goal.</codex_internal_context>"
+cg = [{"type": "session_meta", "timestamp": "2026-12-09T00:00:00Z", "payload": {"id": gid, "cwd": root, "source": "cli"}}]
+for i in range(5):
+    cg += [_ri("2026-12-09T00:0%d:00Z" % i, {"type": "message", "role": "user", "content": [{"type": "input_text", "text": boiler}]}),
+           _ri("2026-12-09T00:0%d:30Z" % i, {"type": "message", "role": "assistant", "phase": "final_answer", "content": [{"type": "output_text", "text": "ANSWER %d" % i}]})]
+w(fake, ".codex/sessions/2026/12/09/rollout-2026-12-09T09-00-00-%s.jsonl" % gid, "\n".join(json.dumps(x) for x in cg) + "\n")
+c5, o5 = _ses("render", gid, "--out", md_dir, "--conversation")
+gm = open(json.loads(o5)["parts"][0]).read() if c5 == 0 else o5
+check("okf_session --conversation keeps one copy of repeated runtime-injected boilerplate",
+      gm.count("Continue working toward the active thread goal.") == 1 and gm.count("ANSWER") == 5, gm[:600])
+
 # Codex worktree of the repo: listed from the main checkout
 wt = os.path.join(fake, ".codex", "worktrees", "ab12", "repo")
 sh(d, "git", "worktree", "add", "-q", "--detach", wt)
