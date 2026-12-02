@@ -58,8 +58,8 @@ import sys
 import time
 from datetime import date, datetime, timezone
 
-OKF_LINT_VERSION = "1.6.0"
-CONTRACT_VERSION = 5          # templates/agents-contract.md marker; older blocks in AGENTS.md are refreshed by /okf
+OKF_LINT_VERSION = "2.0.0"
+CONTRACT_VERSION = 6          # templates/agents-contract.md marker; older blocks in AGENTS.md are refreshed by /okf
 OKF_DIR = ".okf"
 CONFIG_PATH = os.path.join(OKF_DIR, "config.json")
 STATE_PATH = os.path.join(OKF_DIR, "last-update.json")
@@ -81,6 +81,7 @@ KNOWN_LINT_RELEASES = {
     "9e008759df4ccec38cc88b30cb78d2286fe224afb13e7b88db2e801298df7a88": "1.4.2",
     "fa2df856ef6c334194d5a4746756b96b6cd2773f3499df0ddb191238a38e7245": "1.5.0",
     "20c4db50995b1b728635a83b732a6cfa4ef526520052bbf821518201cdf3590e": "1.5.1",
+    "d492f42ca1f6c6c846aaa964df10539f5900765845be6428f435f334143f93ea": "1.6.0",
     # RELEASE CHECKLIST: when publishing a new lint, add the PREVIOUS published version's hash here, or
     # upgrade-check reports every repo on that version as locally patched.
 }
@@ -95,8 +96,12 @@ KNOWN_TEMPLATE_HASHES = {   # earlier published runner/githook templates (the cu
     "post-rewrite": {"7074cee5069522213702af152c8977cb40cdd9a9b82eda6e8b65c6caa866a2c5"},
 }
 WIKIDIR_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
-V02_STATUS = ("draft", "stable", "deprecated")
-LEGACY_STATUS = ("verified", "unverified", "draft")
+V02_STATUS = ("draft", "stable", "deprecated")       # OKF v0.2 and v0.3 lifecycle vocabulary (v0.3 §5.4)
+LEGACY_STATUS = ("verified", "unverified", "draft")  # pre-OKF house vocabulary; v0.3 readers treat verified/unverified as not current
+STATUS_V03_MAP = {"verified": "stable", "unverified": "draft"}   # what migrate-v03 writes
+OKF_SPEC_VERSION = "0.3"
+LOG_DATE_HEAD_RE = re.compile(r"^## (\d{4}-\d{2}-\d{2})[ \t]*$")                  # v0.3 §9: a date heading and nothing else
+LOG_LEGACY_HEAD_RE = re.compile(r"^## \[(\d{4}-\d{2}-\d{2})\][ \t]*(.*?)[ \t]*$")  # pre-2.0: ## [date] kind | Title
 OKF_HOOK_MARKERS = ("lint.py hook", "lint.py stop-gate", "lint.py session-start", "okf-py.sh", "OKF knowledge base active")
 DEFAULT_VOCAB = ["reference", "concept", "decision", "method", "case-study",
                  "asset", "idea", "hypothesis", "evidence", "index"]
@@ -225,12 +230,20 @@ def parse_frontmatter(text):
             if stripped != val:
                 fm.setdefault("__inline_comment__", []).append(key)
             val = stripped
+            if val and val[:1] not in "{[" and val not in (">", "|", ">-", "|-", ">+", "|+") and _bad_plain_scalar(val):
+                fm.setdefault("__yaml__", []).append(key)
         if val in (">", "|", ">-", "|-", ">+", "|+"):
             fm.setdefault("__folded__", []).append(key)
             val = ""
         fm[key] = val
         last_key = key
     return fm
+
+def _bad_plain_scalar(val):
+    """True when an unquoted value is not valid YAML as written: ': ' inside it ('mapping values are not allowed
+    here'), a trailing ':', or a leading indicator character. OKF v0.3 consumers parse frontmatter as YAML 1.2, so
+    such a page is unreadable to them although this flat parser copes (2026-12 fleet check: matched PyYAML 1/1)."""
+    return ": " in val or val.endswith(":") or val[:1] in "@`%&*!?|>" or val.startswith("- ")
 
 def frontmatter_body_split(text):
     if text.startswith("﻿"):
@@ -395,6 +408,9 @@ def lint_page(text, rel, vocab):
         for k in fm.get("__folded__", []):
             if k in ("type", "title", "description"):
                 errors.append("%s: '%s' uses a multi-line scalar (>/|) — unsupported; write a single-line value" % (rel, k))
+        for k in fm.get("__yaml__", []):
+            errors.append("%s: frontmatter '%s' is not valid YAML as written (an unquoted ': ', trailing ':' or leading "
+                          "indicator character) — wrap the whole value in double quotes; OKF v0.3 readers cannot parse this page" % (rel, k))
         for k in fm.get("__multiline__", []):
             if k in ("type", "title", "description"):
                 errors.append("%s: '%s' continues on an indented next line — write a single-line value" % (rel, k))
@@ -419,8 +435,14 @@ def lint_page(text, rel, vocab):
         if not (fm.get("source") or fm.get("sources") or fm.get("resource")) and "## Sources" not in text and (fm.get("status") or "") != "draft":
             warnings.append("%s: no 'source:'/'sources:' frontmatter and no '## Sources' section — every page cites its evidence" % rel)
         st = (fm.get("status") or "").lower()
-        if st and st not in V02_STATUS and st not in LEGACY_STATUS:
-            warnings.append("%s: status '%s' is neither OKF v0.2 (draft|stable|deprecated) nor legacy (verified|unverified|draft)" % (rel, st))
+        if st in STATUS_V03_MAP:
+            warnings.append("%s: status '%s' is outside the OKF v0.3 vocabulary (draft|stable|deprecated) — v0.3 readers treat the page "
+                            "as not current; write '%s' (`lint.py migrate-v03` converts every page)" % (rel, st, STATUS_V03_MAP[st]))
+        elif st and st not in V02_STATUS:
+            warnings.append("%s: status '%s' is outside the OKF v0.3 vocabulary (draft|stable|deprecated) — v0.3 readers treat the page as not current" % (rel, st))
+        sb = fm.get("superseded_by") or ""
+        if sb and st != "deprecated":
+            warnings.append("%s: superseded_by is set but status is not 'deprecated' — OKF v0.3 gives superseded_by meaning only on deprecated pages" % rel)
         sa = fm.get("stale_after") or ""
         if sa and sa != "<nested>":
             try:
@@ -546,6 +568,37 @@ def cited_local_paths(wiki, rel, text):
     return list(dict.fromkeys(out))
 
 
+def log_issues(text, wiki):
+    """OKF v0.3 §9 shape checks for log.md: no frontmatter; '## YYYY-MM-DD' date headings, one per date, newest first."""
+    out = []
+    if text.lstrip("\ufeff").startswith("---"):
+        out.append("%s/log.md: has frontmatter — OKF v0.3 §9 says log.md has none" % wiki)
+    legacy = other = 0
+    dates = []
+    fenced = False
+    for ln in text.splitlines():
+        if ln.lstrip().startswith("```"):
+            fenced = not fenced
+        if fenced or not ln.startswith("## "):
+            continue
+        m = LOG_DATE_HEAD_RE.match(ln)
+        if m:
+            dates.append(m.group(1))
+        elif LOG_LEGACY_HEAD_RE.match(ln):
+            legacy += 1
+        else:
+            other += 1
+    if legacy:
+        out.append("%s/log.md: %d heading(s) use the pre-2.0 form '## [YYYY-MM-DD] kind | Title'; OKF v0.3 §9 requires '## YYYY-MM-DD' "
+                   "date headings with the entries as bullets beneath — run `lint.py migrate-v03`" % (wiki, legacy))
+    if other:
+        out.append("%s/log.md: %d '## ' heading(s) are not dates — OKF v0.3 §9 groups entries under '## YYYY-MM-DD' headings" % (wiki, other))
+    if len(set(dates)) < len(dates):
+        out.append("%s/log.md: a date has more than one '## YYYY-MM-DD' heading — keep one heading per date" % wiki)
+    if dates != sorted(dates, reverse=True):
+        out.append("%s/log.md: date headings are not newest first" % wiki)
+    return out
+
 def run_lint(quiet=False):
     root = chdir_repo_root()
     cfg = load_config()
@@ -657,6 +710,17 @@ def run_lint(quiet=False):
             warnings.append("%s/%s: %d lines — exceeds the ~200-line navigational budget" % (wiki, root_index, n_lines))
     if not os.path.isfile(os.path.join(wiki, "log.md")):
         warnings.append("missing %s/log.md (append-only changelog)" % wiki)
+    else:
+        warnings += log_issues(read_text(os.path.join(wiki, "log.md")), wiki)
+    if root_index:
+        rfm = parse_frontmatter(read_text(os.path.join(wiki, root_index)))
+        if not isinstance(rfm, dict) or not rfm.get("okf_version"):
+            warnings.append("%s/%s: no okf_version in its frontmatter — declare okf_version: \"%s\" (OKF v0.3 §8.1; `lint.py migrate-v03` adds it)"
+                            % (wiki, root_index, OKF_SPEC_VERSION))
+    for rel, (text, _) in sorted(pages.items()):
+        if os.path.basename(rel).lower() == "index.md" and os.path.dirname(rel) and parse_frontmatter(text) is not None:
+            warnings.append("%s: a subdirectory index.md carries frontmatter — OKF v0.3 §8 allows it only on the bundle-root index "
+                            "(`lint.py migrate-v03` removes it)" % rel)
     try:
         m = re.search(r"<!-- okf:contract v(\d+) -->", read_text("AGENTS.md"))
         if m and int(m.group(1)) < CONTRACT_VERSION:
@@ -732,6 +796,8 @@ def _no_impact_lines_today(wiki):
             continue
         section_end = heads[i + 1].start() if i + 1 < len(heads) else len(text)
         for b in re.findall(r"^\s*[-*].*no-impact.*$", text[m.end():section_end], re.M | re.I):
+            if re.match(r"^\s*[-*]\s+\S+\.md\s*$", b):
+                continue  # an auto-log page bullet whose filename happens to contain 'no-impact'
             found.add(m.group(0).strip() + " :: " + b.strip())
     return found
 
@@ -960,11 +1026,55 @@ def _lock(fh):
         except (ImportError, OSError):
             pass
 
+AUTO_ENTRY = "* **Auto**: session edits"
+
+def _insert_auto(lines, today, page_rel):
+    """Add page_rel to today's auto entry in an OKF v0.3 log (lines without newlines). Returns False when present.
+    Shape: '## <today>' heading → '* **Auto**: session edits' entry → '  - <page>' sub-bullets."""
+    legacy = "## [%s] auto | session edits" % today          # a pre-2.0 auto block written earlier today: keep using it
+    if legacy in lines:
+        bullet = "- %s" % page_rel
+        i = lines.index(legacy) + 1
+        while i < len(lines) and (lines[i].startswith("- ") or lines[i] == ""):
+            if lines[i] == bullet:
+                return False
+            i += 1
+        lines.insert(lines.index(legacy) + 1, bullet)
+        return True
+    head = "## %s" % today
+    sub = "  - %s" % page_rel
+    if head in lines:
+        h = lines.index(head)
+        end = next((i for i in range(h + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+        if AUTO_ENTRY in lines[h + 1:end]:
+            a = lines.index(AUTO_ENTRY, h + 1)
+            i = a + 1
+            while i < end and lines[i].startswith("  - "):
+                if lines[i] == sub:
+                    return False
+                i += 1
+            lines.insert(i, sub)
+            return True
+        at = end
+        while at > h + 1 and lines[at - 1] == "":
+            at -= 1
+        lines[at:at] = [AUTO_ENTRY, sub]
+        return True
+    at = next((i for i, ln in enumerate(lines) if ln.startswith("## ")), None)
+    if at is None:
+        at = len(lines)
+        while at > 0 and lines[at - 1] == "":
+            at -= 1
+        lines[at:at] = ["", head, AUTO_ENTRY, sub]
+    else:
+        lines[at:at] = [head, AUTO_ENTRY, sub, ""]
+    return True
+
 def append_daily_log(wiki, page_rel):
-    """Idempotent auto entry: one '## [DATE] auto | session edits' block per day, inserted ABOVE
-    the newest entry but BELOW any preamble prose under the title (inserting at the first
-    non-blank line stranded that prose one entry deeper every day — production finding).
-    Lock-guarded; preserves the file's newline style (CRLF logs are not rewritten wholesale)."""
+    """Idempotent auto entry in the OKF v0.3 log shape: today's '## YYYY-MM-DD' heading holds one
+    '* **Auto**: session edits' entry listing the pages. A new date heading goes ABOVE the newest one but BELOW any
+    preamble prose under the title (inserting at the first non-blank line stranded that prose one entry deeper
+    every day — production finding). Lock-guarded; preserves the file's newline style."""
     log_path = os.path.join(wiki, "log.md")
     lock_path = os.path.join(OKF_DIR, "log.lock") if os.path.isdir(OKF_DIR) else log_path + ".lock"
     lock = None
@@ -972,8 +1082,6 @@ def append_daily_log(wiki, page_rel):
         lock = open(lock_path, "w")
         _lock(lock)
         today = date.today().isoformat()
-        header = "## [%s] auto | session edits" % today
-        bullet = "- %s" % page_rel
         raw = ""
         if os.path.isfile(log_path):
             with open(log_path, "rb") as f:
@@ -982,22 +1090,8 @@ def append_daily_log(wiki, page_rel):
         lines = raw.replace("\r\n", "\n").splitlines()
         if not lines or not lines[0].startswith("#"):
             lines = ["# log", ""] + lines
-        if header in lines:
-            i = lines.index(header) + 1
-            while i < len(lines) and (lines[i].startswith("- ") or lines[i] == ""):
-                if lines[i] == bullet:
-                    return
-                i += 1
-            lines.insert(lines.index(header) + 1, bullet)
-        else:
-            at = next((i for i, ln in enumerate(lines) if ln.startswith("## ")), None)
-            if at is None:
-                at = len(lines)
-                while at > 0 and lines[at - 1] == "":
-                    at -= 1
-                lines[at:at] = ["", header, bullet]
-            else:
-                lines[at:at] = [header, bullet, ""]
+        if not _insert_auto(lines, today, page_rel):
+            return
         with open(log_path, "w", encoding="utf-8", newline="") as f:
             f.write(nl.join(lines) + nl)
     except OSError:
@@ -1330,8 +1424,8 @@ def run_stop_gate():
         example = (code_changed or committed_code)[0]
         return miss(
             "%d uncommitted and %d committed non-wiki change(s) this session (e.g. %s) but no wiki page or log entry was touched. "
-            "Update the affected %s/ page(s) and append to %s/log.md — or, if this work truly has no knowledge impact, append one line to "
-            "%s/log.md dated today: '## [%s] no-impact | <what and why>'. See AGENTS.md -> Knowledge base."
+            "Update the affected %s/ page(s) and append to %s/log.md — or, if this work truly has no knowledge impact, add a no-impact "
+            "entry to %s/log.md under today's heading '## %s': '* **No-impact**: <what and why>'. See AGENTS.md -> Knowledge base."
             % (len(code_changed), len(committed_code), example, wiki, wiki, wiki, date.today().isoformat()))
     print("{}")
     return 0
@@ -1814,7 +1908,7 @@ def run_claims(args):
 # is okf text; anything else is the repo's own and is kept. Eval: an agent refreshing a customized v1 block by hand
 # dropped three of a repo's evidence rules. RELEASE CHECKLIST: a contract version bump appends the previous published
 # template here, or every stock block of that version comes back as "repo-specific" text.
-OLD_CONTRACTS = ("<!-- okf:contract v1 -->\n## Knowledge base (OKF / LLM-wiki)\n\nThis repo maintains a durable, agent-facing knowledge base under `{WIKI}/`.\nIt survives compaction and session resets: read it first, write to it as you work.\n\n**Read first.** Start at `{WIKI}/index.md`; follow relative links to the pages you\nneed. Prefer the wiki over re-deriving knowledge from raw sources or chat history.\n\n**Write as you go (obligation during authorized work).**\n- When work produces a durable fact, decision, or hypothesis a future agent should\n  not have to rediscover, persist it to the right `{WIKI}/` page \u2014 never leave it\n  only in chat.\n- This applies to sessions doing real work. In read-only, review, or audit\n  sessions, do NOT write to the wiki; report instead.\n- Capture full-fidelity source material under `{WIKI}/raw/`; keep synthesis on the\n  topic pages. Do not summarize away primary data that may be needed verbatim.\n- Keep inference separate from evidence: working theories in `hypotheses.md`,\n  confirmed observations in `evidence-matrix.md` (investigative repos).\n- Cite every claim (local path, URL, or thread ref). Mark uncertain claims `UNVERIFIED`.\n\n**Authoring rules.** One answerable unit per file \u00b7 kebab-case filenames \u00b7 flat YAML\nfrontmatter with `type`, `title`, `description` (one distinguishing single-line\nsentence) required \u00b7 a per-directory `index.md`, updated whenever a page is added\nor removed \u00b7 relative links only between pages (external URLs under `## Sources`) \u00b7\nrewrite inbound links when renaming a page \u00b7 retrieval is files + grep + index.md \u2014\nnever add embeddings, BM25, rerankers, or alias indexes to this wiki.\n\n**Single writer.** The main agent is the sole writer of `{WIKI}/`. Subagents are\nread-only: they inspect and report; they never write wiki files.\n\n**Ship = update.** A change that invalidates a wiki page updates that page in the\nsame unit of work; if a change truly has no knowledge impact, say so with a\n`## [YYYY-MM-DD] no-impact | <why>` line in `{WIKI}/log.md`. The changelog is\n`{WIKI}/log.md` (newest first, `## [YYYY-MM-DD] kind | Title`). Under Claude Code,\nhooks auto-log session edits and gate stopping; under other agents (Codex etc.)\nthere are no hooks \u2014 append log entries yourself and validate with\n`python3 .okf/lint.py lint` before finishing substantial work. The git pre-commit\nhook and CI lint (where installed) enforce this for every agent.\n<!-- /okf:contract v1 -->\n", "<!-- okf:contract v2 -->\n## Knowledge base (OKF / LLM-wiki)\n\nThis repo keeps a durable, agent-facing knowledge base under `{WIKI}/`. It survives compaction and\nsession resets: read it first, write to it as you work. It routes; it does not summarize the code.\n\n**Read first.** Start at `{WIKI}/index.md`; follow relative links. Prefer the wiki over re-deriving\nknowledge from raw sources or chat history.\n\n**Write as you go (during authorized work).**\n- A durable fact, decision, or hypothesis a future agent should not rediscover goes to the right\n  `{WIKI}/` page in the same unit of work \u2014 never only into chat, and never into your private\n  auto-memory (that is for your own preferences; repo knowledge belongs here, shared and tracked).\n- Read-only, review, or audit sessions do NOT write to the wiki; they report.\n- Capture full-fidelity source material under `{WIKI}/raw/` and `git add` it; keep synthesis on\n  the topic pages. Untracked captures do not survive `git clean` and never satisfy the gates.\n- Keep inference separate from evidence (`hypotheses.md` vs `evidence-matrix.md` in investigative\n  repos). Cite every claim (local path, URL, or thread ref); mark uncertain claims `UNVERIFIED`.\n\n**Authoring rules.** One answerable unit per file \u00b7 kebab-case filenames \u00b7 flat YAML frontmatter with\n`type`, `title`, `description` (one distinguishing single-line sentence) \u00b7 a per-directory `index.md`\nupdated whenever a page is added or removed \u00b7 relative links only \u00b7 rewrite inbound links on rename \u00b7\nretrieval is files + grep + index.md \u2014 no embeddings, BM25, rerankers, or alias indexes here.\n\n**Single writer.** The main agent is the sole writer of `{WIKI}/`. Subagents inspect and report only.\n\n**Ship = update.** A change that invalidates a wiki page updates that page in the same commit; if a\nchange truly has no knowledge impact, say so with `## [YYYY-MM-DD] no-impact | <why>` in\n`{WIKI}/log.md` dated today, or an `Okf-Impact: none` commit trailer. `{WIKI}/log.md` is the event\nlog (newest first, `## [YYYY-MM-DD] kind | Title`).\n\n**Maintenance goes through the skill.** To update, lint, audit, repair or migrate this knowledge base,\nrun `/okf` (the okf skill) instead of editing its structure by hand \u2014 it knows the review anchor,\nthe lint and the hooks. Never build a second knowledge base beside this one.\n\n**What is mechanized, honestly.** Under Claude Code and Codex, hooks in `.claude/settings.json` /\n`.codex/hooks.json` print this pointer, auto-log page edits, and block stopping while code changed\nthis session (uncommitted OR committed) with no wiki or log entry. The git hooks lint staged pages\n(errors block), warn on code-only commits, and advance the review anchor when a commit touches the\nwiki; CI re-runs the same lint. None of these judge knowledge quality \u2014 that is your job. Under an\nagent without hooks: append log entries yourself and run `python3 .okf/lint.py lint` before\nfinishing. `.okf/` is repo-controlled code that runs on every edit, stop, and commit \u2014 review it as\nyou would `husky/` or CI config.\n<!-- /okf:contract v2 -->\n", "<!-- okf:contract v3 -->\n## Knowledge base (OKF / LLM-wiki)\n\nThis repo keeps a durable, agent-facing knowledge base under `{WIKI}/`. It survives compaction and\nsession resets: read it first, write to it as you work. It routes; it does not summarize the code.\n\n**Read first.** Start at `{WIKI}/index.md`; follow relative links. Prefer the wiki over re-deriving\nknowledge from raw sources or chat history.\n\n**Write as you go (during authorized work).**\n- A durable fact, decision, or hypothesis a future agent should not rediscover goes to the right\n  `{WIKI}/` page in the same unit of work \u2014 never only into chat, and never into your private\n  auto-memory (that is for your own preferences; repo knowledge belongs here, shared and tracked).\n- Read-only, review, or audit sessions do NOT write to the wiki; they report.\n- Capture full-fidelity source material under `{WIKI}/raw/` and `git add` it; keep synthesis on\n  the topic pages. Untracked captures do not survive `git clean` and never satisfy the gates.\n- Keep inference separate from evidence (`hypotheses.md` vs `evidence-matrix.md` in investigative\n  repos). Cite every claim (local path, URL, or thread ref); mark uncertain claims `UNVERIFIED`.\n\n**Authoring rules.** One answerable unit per file \u00b7 kebab-case filenames \u00b7 flat YAML frontmatter with\n`type`, `title`, `description` (one distinguishing single-line sentence) \u00b7 a per-directory `index.md`\nupdated whenever a page is added or removed, listing only pages that exist (a later page says `planned`) \u00b7\nrelative links only \u00b7 rewrite inbound links on rename \u00b7\nretrieval is files + grep + index.md \u2014 no embeddings, BM25, rerankers, or alias indexes here.\n\n**Single writer.** The main agent is the sole writer of `{WIKI}/`. Subagents inspect and report only.\n\n**Ship = update.** A change that invalidates a wiki page updates that page in the same commit; if a\nchange truly has no knowledge impact, say so with `## [YYYY-MM-DD] no-impact | <why>` in\n`{WIKI}/log.md` dated today, or an `Okf-Impact: none` commit trailer. `{WIKI}/log.md` is the event\nlog (newest first, `## [YYYY-MM-DD] kind | Title`).\n\n**Maintenance goes through the skill.** To update, lint, audit, repair or migrate this knowledge base,\nrun `/okf` (the okf skill) instead of editing its structure by hand \u2014 it knows the review anchor,\nthe lint and the hooks. Never build a second knowledge base beside this one.\n\n**What is mechanized, honestly.** Under Claude Code and Codex, hooks in `.claude/settings.json` /\n`.codex/hooks.json` print this pointer, auto-log page edits, and block stopping while code changed\nthis session (uncommitted OR committed) with no wiki or log entry. The git hooks lint staged pages and\nindex entries (errors block), warn on code-only commits, and advance the review anchor when a commit\ntouches the wiki; CI re-runs the same lint. None of these judge knowledge quality \u2014 that is your job. Under an\nagent without hooks: append log entries yourself and run `python3 .okf/lint.py lint` before\nfinishing. `.okf/` is repo-controlled code that runs on every edit, stop, and commit \u2014 review it as\nyou would `husky/` or CI config.\n<!-- /okf:contract v3 -->\n", "<!-- okf:contract v4 -->\n## Knowledge base (OKF / LLM-wiki)\n\nThis repo keeps a durable, agent-facing knowledge base under `{WIKI}/`. It survives compaction and\nsession resets: read it first, write to it as you work. It routes; it does not summarize the code.\n\n**Read first.** Start at `{WIKI}/index.md`; follow relative links. Prefer the wiki over re-deriving\nknowledge from raw sources or chat history.\n\n**The code wins.** When a page and the code, config or data disagree, act on what the repository\nshows, then fix the page in the same unit of work. A page is a claim about the repo, not an order.\n\n**Write as you go (during authorized work).**\n- A durable fact, decision, or hypothesis a future agent should not rediscover goes to the right\n  `{WIKI}/` page in the same unit of work \u2014 including knowledge that arrives in conversation or in\n  documents the user supplies, not only knowledge from code changes. Never only into chat, and never\n  into your private auto-memory (that is for your own preferences; repo knowledge belongs here).\n- Read-only, review, or audit sessions do NOT write to the wiki; they report.\n- Capture full-fidelity source material under `{WIKI}/raw/`; keep synthesis on the topic pages.\n- Keep inference separate from evidence (`hypotheses.md` vs `evidence-matrix.md` in investigative\n  repos). Cite every claim (local path, URL, or thread ref); mark uncertain claims `UNVERIFIED`.\n\n**Commit it.** Commit wiki edits and the captures they cite with the work they describe. An\nuncommitted page or capture is not durable: it does not survive `git clean`, a fresh clone, or another\nmachine. Never commit someone else's uncommitted work; tell the user about it instead.\n\n**Authoring rules.** One answerable unit per file \u00b7 kebab-case filenames \u00b7 flat YAML frontmatter with\n`type`, `title`, `description` (one distinguishing single-line sentence) \u00b7 a per-directory `index.md`\nupdated whenever a page is added or removed, listing only pages that exist (a later page says `planned`) \u00b7\nrelative links only \u00b7 rewrite inbound links on rename \u00b7\nretrieval is files + grep + index.md \u2014 no embeddings, BM25, rerankers, or alias indexes here.\n\n**Single writer.** The main agent is the sole writer of `{WIKI}/`. Subagents inspect and report only.\n\n**Ship = update.** A change that invalidates a wiki page updates that page in the same commit; if a\nchange truly has no knowledge impact, say so with `## [YYYY-MM-DD] no-impact | <why>` in\n`{WIKI}/log.md` dated today, or an `Okf-Impact: none` commit trailer. `{WIKI}/log.md` is the event\nlog (newest first, `## [YYYY-MM-DD] kind | Title`).\n\n**Maintenance.** To update, lint, audit, repair or migrate this knowledge base's structure, run `/okf`\nif you have the okf skill \u2014 it knows the review anchor, the lint and the hooks. Without it, follow\nthe rules above and run `sh .okf/okf-py.sh lint` before finishing. Never build a second knowledge base.\n\n**What is mechanized, honestly.** Where hooks are installed (Claude Code `.claude/settings.json`, Codex\n`.codex/hooks.json`), they print this pointer, auto-log page edits, and at the end of a turn report\ncode changed this session (uncommitted or committed) with no wiki or log entry \u2014 a notice by default,\na block where the repo opts in. The git hooks lint staged pages and index entries (errors block), warn\non code-only commits, and advance the review anchor only when no unreviewed code commit lies behind\nit; CI re-runs the lint. None of these judge knowledge quality \u2014 that is your job. Without hooks (an\nagent that has none, or a lite repo): append log entries yourself and run the lint before finishing.\n`.okf/` is repo-controlled code that runs on every edit, stop, and commit \u2014 review it as you would\n`husky/` or CI config.\n<!-- /okf:contract v4 -->\n")
+OLD_CONTRACTS = ("<!-- okf:contract v1 -->\n## Knowledge base (OKF / LLM-wiki)\n\nThis repo maintains a durable, agent-facing knowledge base under `{WIKI}/`.\nIt survives compaction and session resets: read it first, write to it as you work.\n\n**Read first.** Start at `{WIKI}/index.md`; follow relative links to the pages you\nneed. Prefer the wiki over re-deriving knowledge from raw sources or chat history.\n\n**Write as you go (obligation during authorized work).**\n- When work produces a durable fact, decision, or hypothesis a future agent should\n  not have to rediscover, persist it to the right `{WIKI}/` page \u2014 never leave it\n  only in chat.\n- This applies to sessions doing real work. In read-only, review, or audit\n  sessions, do NOT write to the wiki; report instead.\n- Capture full-fidelity source material under `{WIKI}/raw/`; keep synthesis on the\n  topic pages. Do not summarize away primary data that may be needed verbatim.\n- Keep inference separate from evidence: working theories in `hypotheses.md`,\n  confirmed observations in `evidence-matrix.md` (investigative repos).\n- Cite every claim (local path, URL, or thread ref). Mark uncertain claims `UNVERIFIED`.\n\n**Authoring rules.** One answerable unit per file \u00b7 kebab-case filenames \u00b7 flat YAML\nfrontmatter with `type`, `title`, `description` (one distinguishing single-line\nsentence) required \u00b7 a per-directory `index.md`, updated whenever a page is added\nor removed \u00b7 relative links only between pages (external URLs under `## Sources`) \u00b7\nrewrite inbound links when renaming a page \u00b7 retrieval is files + grep + index.md \u2014\nnever add embeddings, BM25, rerankers, or alias indexes to this wiki.\n\n**Single writer.** The main agent is the sole writer of `{WIKI}/`. Subagents are\nread-only: they inspect and report; they never write wiki files.\n\n**Ship = update.** A change that invalidates a wiki page updates that page in the\nsame unit of work; if a change truly has no knowledge impact, say so with a\n`## [YYYY-MM-DD] no-impact | <why>` line in `{WIKI}/log.md`. The changelog is\n`{WIKI}/log.md` (newest first, `## [YYYY-MM-DD] kind | Title`). Under Claude Code,\nhooks auto-log session edits and gate stopping; under other agents (Codex etc.)\nthere are no hooks \u2014 append log entries yourself and validate with\n`python3 .okf/lint.py lint` before finishing substantial work. The git pre-commit\nhook and CI lint (where installed) enforce this for every agent.\n<!-- /okf:contract v1 -->\n", "<!-- okf:contract v2 -->\n## Knowledge base (OKF / LLM-wiki)\n\nThis repo keeps a durable, agent-facing knowledge base under `{WIKI}/`. It survives compaction and\nsession resets: read it first, write to it as you work. It routes; it does not summarize the code.\n\n**Read first.** Start at `{WIKI}/index.md`; follow relative links. Prefer the wiki over re-deriving\nknowledge from raw sources or chat history.\n\n**Write as you go (during authorized work).**\n- A durable fact, decision, or hypothesis a future agent should not rediscover goes to the right\n  `{WIKI}/` page in the same unit of work \u2014 never only into chat, and never into your private\n  auto-memory (that is for your own preferences; repo knowledge belongs here, shared and tracked).\n- Read-only, review, or audit sessions do NOT write to the wiki; they report.\n- Capture full-fidelity source material under `{WIKI}/raw/` and `git add` it; keep synthesis on\n  the topic pages. Untracked captures do not survive `git clean` and never satisfy the gates.\n- Keep inference separate from evidence (`hypotheses.md` vs `evidence-matrix.md` in investigative\n  repos). Cite every claim (local path, URL, or thread ref); mark uncertain claims `UNVERIFIED`.\n\n**Authoring rules.** One answerable unit per file \u00b7 kebab-case filenames \u00b7 flat YAML frontmatter with\n`type`, `title`, `description` (one distinguishing single-line sentence) \u00b7 a per-directory `index.md`\nupdated whenever a page is added or removed \u00b7 relative links only \u00b7 rewrite inbound links on rename \u00b7\nretrieval is files + grep + index.md \u2014 no embeddings, BM25, rerankers, or alias indexes here.\n\n**Single writer.** The main agent is the sole writer of `{WIKI}/`. Subagents inspect and report only.\n\n**Ship = update.** A change that invalidates a wiki page updates that page in the same commit; if a\nchange truly has no knowledge impact, say so with `## [YYYY-MM-DD] no-impact | <why>` in\n`{WIKI}/log.md` dated today, or an `Okf-Impact: none` commit trailer. `{WIKI}/log.md` is the event\nlog (newest first, `## [YYYY-MM-DD] kind | Title`).\n\n**Maintenance goes through the skill.** To update, lint, audit, repair or migrate this knowledge base,\nrun `/okf` (the okf skill) instead of editing its structure by hand \u2014 it knows the review anchor,\nthe lint and the hooks. Never build a second knowledge base beside this one.\n\n**What is mechanized, honestly.** Under Claude Code and Codex, hooks in `.claude/settings.json` /\n`.codex/hooks.json` print this pointer, auto-log page edits, and block stopping while code changed\nthis session (uncommitted OR committed) with no wiki or log entry. The git hooks lint staged pages\n(errors block), warn on code-only commits, and advance the review anchor when a commit touches the\nwiki; CI re-runs the same lint. None of these judge knowledge quality \u2014 that is your job. Under an\nagent without hooks: append log entries yourself and run `python3 .okf/lint.py lint` before\nfinishing. `.okf/` is repo-controlled code that runs on every edit, stop, and commit \u2014 review it as\nyou would `husky/` or CI config.\n<!-- /okf:contract v2 -->\n", "<!-- okf:contract v3 -->\n## Knowledge base (OKF / LLM-wiki)\n\nThis repo keeps a durable, agent-facing knowledge base under `{WIKI}/`. It survives compaction and\nsession resets: read it first, write to it as you work. It routes; it does not summarize the code.\n\n**Read first.** Start at `{WIKI}/index.md`; follow relative links. Prefer the wiki over re-deriving\nknowledge from raw sources or chat history.\n\n**Write as you go (during authorized work).**\n- A durable fact, decision, or hypothesis a future agent should not rediscover goes to the right\n  `{WIKI}/` page in the same unit of work \u2014 never only into chat, and never into your private\n  auto-memory (that is for your own preferences; repo knowledge belongs here, shared and tracked).\n- Read-only, review, or audit sessions do NOT write to the wiki; they report.\n- Capture full-fidelity source material under `{WIKI}/raw/` and `git add` it; keep synthesis on\n  the topic pages. Untracked captures do not survive `git clean` and never satisfy the gates.\n- Keep inference separate from evidence (`hypotheses.md` vs `evidence-matrix.md` in investigative\n  repos). Cite every claim (local path, URL, or thread ref); mark uncertain claims `UNVERIFIED`.\n\n**Authoring rules.** One answerable unit per file \u00b7 kebab-case filenames \u00b7 flat YAML frontmatter with\n`type`, `title`, `description` (one distinguishing single-line sentence) \u00b7 a per-directory `index.md`\nupdated whenever a page is added or removed, listing only pages that exist (a later page says `planned`) \u00b7\nrelative links only \u00b7 rewrite inbound links on rename \u00b7\nretrieval is files + grep + index.md \u2014 no embeddings, BM25, rerankers, or alias indexes here.\n\n**Single writer.** The main agent is the sole writer of `{WIKI}/`. Subagents inspect and report only.\n\n**Ship = update.** A change that invalidates a wiki page updates that page in the same commit; if a\nchange truly has no knowledge impact, say so with `## [YYYY-MM-DD] no-impact | <why>` in\n`{WIKI}/log.md` dated today, or an `Okf-Impact: none` commit trailer. `{WIKI}/log.md` is the event\nlog (newest first, `## [YYYY-MM-DD] kind | Title`).\n\n**Maintenance goes through the skill.** To update, lint, audit, repair or migrate this knowledge base,\nrun `/okf` (the okf skill) instead of editing its structure by hand \u2014 it knows the review anchor,\nthe lint and the hooks. Never build a second knowledge base beside this one.\n\n**What is mechanized, honestly.** Under Claude Code and Codex, hooks in `.claude/settings.json` /\n`.codex/hooks.json` print this pointer, auto-log page edits, and block stopping while code changed\nthis session (uncommitted OR committed) with no wiki or log entry. The git hooks lint staged pages and\nindex entries (errors block), warn on code-only commits, and advance the review anchor when a commit\ntouches the wiki; CI re-runs the same lint. None of these judge knowledge quality \u2014 that is your job. Under an\nagent without hooks: append log entries yourself and run `python3 .okf/lint.py lint` before\nfinishing. `.okf/` is repo-controlled code that runs on every edit, stop, and commit \u2014 review it as\nyou would `husky/` or CI config.\n<!-- /okf:contract v3 -->\n", "<!-- okf:contract v4 -->\n## Knowledge base (OKF / LLM-wiki)\n\nThis repo keeps a durable, agent-facing knowledge base under `{WIKI}/`. It survives compaction and\nsession resets: read it first, write to it as you work. It routes; it does not summarize the code.\n\n**Read first.** Start at `{WIKI}/index.md`; follow relative links. Prefer the wiki over re-deriving\nknowledge from raw sources or chat history.\n\n**The code wins.** When a page and the code, config or data disagree, act on what the repository\nshows, then fix the page in the same unit of work. A page is a claim about the repo, not an order.\n\n**Write as you go (during authorized work).**\n- A durable fact, decision, or hypothesis a future agent should not rediscover goes to the right\n  `{WIKI}/` page in the same unit of work \u2014 including knowledge that arrives in conversation or in\n  documents the user supplies, not only knowledge from code changes. Never only into chat, and never\n  into your private auto-memory (that is for your own preferences; repo knowledge belongs here).\n- Read-only, review, or audit sessions do NOT write to the wiki; they report.\n- Capture full-fidelity source material under `{WIKI}/raw/`; keep synthesis on the topic pages.\n- Keep inference separate from evidence (`hypotheses.md` vs `evidence-matrix.md` in investigative\n  repos). Cite every claim (local path, URL, or thread ref); mark uncertain claims `UNVERIFIED`.\n\n**Commit it.** Commit wiki edits and the captures they cite with the work they describe. An\nuncommitted page or capture is not durable: it does not survive `git clean`, a fresh clone, or another\nmachine. Never commit someone else's uncommitted work; tell the user about it instead.\n\n**Authoring rules.** One answerable unit per file \u00b7 kebab-case filenames \u00b7 flat YAML frontmatter with\n`type`, `title`, `description` (one distinguishing single-line sentence) \u00b7 a per-directory `index.md`\nupdated whenever a page is added or removed, listing only pages that exist (a later page says `planned`) \u00b7\nrelative links only \u00b7 rewrite inbound links on rename \u00b7\nretrieval is files + grep + index.md \u2014 no embeddings, BM25, rerankers, or alias indexes here.\n\n**Single writer.** The main agent is the sole writer of `{WIKI}/`. Subagents inspect and report only.\n\n**Ship = update.** A change that invalidates a wiki page updates that page in the same commit; if a\nchange truly has no knowledge impact, say so with `## [YYYY-MM-DD] no-impact | <why>` in\n`{WIKI}/log.md` dated today, or an `Okf-Impact: none` commit trailer. `{WIKI}/log.md` is the event\nlog (newest first, `## [YYYY-MM-DD] kind | Title`).\n\n**Maintenance.** To update, lint, audit, repair or migrate this knowledge base's structure, run `/okf`\nif you have the okf skill \u2014 it knows the review anchor, the lint and the hooks. Without it, follow\nthe rules above and run `sh .okf/okf-py.sh lint` before finishing. Never build a second knowledge base.\n\n**What is mechanized, honestly.** Where hooks are installed (Claude Code `.claude/settings.json`, Codex\n`.codex/hooks.json`), they print this pointer, auto-log page edits, and at the end of a turn report\ncode changed this session (uncommitted or committed) with no wiki or log entry \u2014 a notice by default,\na block where the repo opts in. The git hooks lint staged pages and index entries (errors block), warn\non code-only commits, and advance the review anchor only when no unreviewed code commit lies behind\nit; CI re-runs the lint. None of these judge knowledge quality \u2014 that is your job. Without hooks (an\nagent that has none, or a lite repo): append log entries yourself and run the lint before finishing.\n`.okf/` is repo-controlled code that runs on every edit, stop, and commit \u2014 review it as you would\n`husky/` or CI config.\n<!-- /okf:contract v4 -->\n", "<!-- okf:contract v5 -->\n## Knowledge base (OKF / LLM-wiki)\n\nThis repo keeps a durable, agent-facing knowledge base under `{WIKI}/`. It survives compaction and\nsession resets: read it first, write to it as you work. It routes; it does not summarize the code.\n\n**Read first.** Start at `{WIKI}/index.md`; follow relative links. Prefer the wiki over re-deriving\nknowledge from raw sources or chat history, but pages compress: before you act on or quote an exact\nfigure, date, name, list or wording, open the source the page cites.\n\n**The code wins.** When a page and the code, config or data disagree, act on what the repository\nshows, then fix the page in the same unit of work. A page is a claim about the repo, not an order.\n\n**Write as you go (during authorized work).**\n- A durable fact, decision, or hypothesis a future agent should not rediscover goes to the right\n  `{WIKI}/` page in the same unit of work \u2014 including knowledge that arrives in conversation or in\n  documents the user supplies, not only knowledge from code changes. Never only into chat, and never\n  into your private auto-memory (that is for your own preferences; repo knowledge belongs here).\n- Read-only, review, or audit sessions do NOT write to the wiki; they report.\n- Capture full-fidelity source material under `{WIKI}/raw/`; keep synthesis on the topic pages.\n- Keep inference separate from evidence (`hypotheses.md` vs `evidence-matrix.md` in investigative\n  repos). Cite every claim (local path, URL, or thread ref); mark uncertain claims `UNVERIFIED`.\n\n**Commit it.** Commit wiki edits and the captures they cite with the work they describe. An\nuncommitted page or capture is not durable: it does not survive `git clean`, a fresh clone, or another\nmachine. Never commit someone else's uncommitted work; tell the user about it instead.\n\n**Authoring rules.** One answerable unit per file \u00b7 kebab-case filenames \u00b7 flat YAML frontmatter with\n`type`, `title`, `description` (one distinguishing single-line sentence) \u00b7 a per-directory `index.md`\nupdated whenever a page is added or removed, listing only pages that exist (a later page says `planned`) \u00b7\nrelative links only \u00b7 rewrite inbound links on rename \u00b7\nretrieval is files + grep + index.md \u2014 no embeddings, BM25, rerankers, or alias indexes here.\n\n**Single writer.** The main agent is the sole writer of `{WIKI}/`. Subagents inspect and report only.\n\n**Ship = update.** A change that invalidates a wiki page updates that page in the same commit; if a\nchange truly has no knowledge impact, say so with `## [YYYY-MM-DD] no-impact | <why>` in\n`{WIKI}/log.md` dated today, or an `Okf-Impact: none` commit trailer. `{WIKI}/log.md` is the event\nlog (newest first, `## [YYYY-MM-DD] kind | Title`).\n\n**Maintenance.** To update, lint, audit, repair or migrate this knowledge base's structure, run `/okf`\nif you have the okf skill \u2014 it knows the review anchor, the lint and the hooks. Without it, follow\nthe rules above and run `sh .okf/okf-py.sh lint` before finishing. Never build a second knowledge base.\n\n**What is mechanized, honestly.** Where hooks are installed (Claude Code `.claude/settings.json`, Codex\n`.codex/hooks.json`), they print this pointer, auto-log page edits, and at the end of a turn report\ncode changed this session (uncommitted or committed) with no wiki or log entry \u2014 a notice by default,\na block where the repo opts in. The git hooks lint staged pages and index entries (errors block), warn\non code-only commits, and advance the review anchor only when no unreviewed code commit lies behind\nit; CI re-runs the lint. None of these judge knowledge quality \u2014 that is your job. Without hooks (an\nagent that has none, or a lite repo): append log entries yourself and run the lint before finishing.\n`.okf/` is repo-controlled code that runs on every edit, stop, and commit \u2014 review it as you would\n`husky/` or CI config.\n<!-- /okf:contract v5 -->\n")
 CONTRACT_RE = re.compile(r"<!-- okf:contract v(\d+) -->.*?<!-- /okf:contract v\d+ -->\n?", re.S)
 KEPT_HEADING = "## Repo-specific rules kept from the previous okf contract"
 
@@ -1897,6 +1991,168 @@ def run_refresh_contract(args):
     return 0
 
 
+
+# ---------------------------------------------------------------- migrate-v03
+
+def _cap(kind):
+    kind = kind.strip()
+    return (kind[:1].upper() + kind[1:]) if kind else "Entry"
+
+def migrate_log_text(text):
+    """Rewrite pre-2.0 '## [YYYY-MM-DD] kind | Title' entries into OKF v0.3 §9 date groups:
+    '## YYYY-MM-DD' then '* **Kind**: Title' with the old body indented beneath it. Entries of one date merge under one
+    heading (first-seen order kept); dates are sorted newest first. Headings that are neither form travel with the
+    entry above them. Returns (new_text, converted_count). Idempotent: a v0.3 log comes back unchanged."""
+    nl = "\r\n" if "\r\n" in text else "\n"
+    original = text
+    fm_dropped = False
+    b = _fm_bounds(text.lstrip("\ufeff"))
+    if b:                                           # v0.3 §9: log.md has no frontmatter
+        text = text.lstrip("\ufeff")[b[1] + 4:].lstrip("\r\n")
+        fm_dropped = True
+    lines = text.replace("\r\n", "\n").split("\n")
+    first = next((i for i, l in enumerate(lines) if l.startswith("## ")), None)
+    if first is None:
+        return (text if fm_dropped else original), 0
+    blocks, i = [], first
+    while i < len(lines):
+        j = i + 1
+        while j < len(lines) and not lines[j].startswith("## "):
+            j += 1
+        blocks.append((lines[i], lines[i + 1:j]))
+        i = j
+    groups, order, converted, last = {}, [], 0, None
+    for head, body in blocks:
+        while body and body[-1].strip() == "":
+            body = body[:-1]
+        while body and body[0].strip() == "":
+            body = body[1:]
+        m, d = LOG_LEGACY_HEAD_RE.match(head), LOG_DATE_HEAD_RE.match(head)
+        if m:
+            day, rest = m.group(1), m.group(2)
+            kind, sep, title = rest.partition("|")
+            entry = ["* **%s**: %s" % (_cap(kind), title.strip()) if sep else "* %s" % (rest.strip() or "Entry")]
+            entry += [("  " + b) if b.strip() else "" for b in body]
+            converted += 1
+        elif d:
+            day, entry = d.group(1), body
+        else:
+            if last is None:
+                return original, 0      # an unrecognised heading before any dated one: leave the log to a human
+            groups[last] += ["#" + head] + body   # demoted to ### so only date headings sit at ## (v0.3 §9)
+            continue
+        if day not in groups:
+            groups[day] = []
+            order.append(day)
+        groups[day] += entry
+        last = day
+    dated = sum(1 for h, _ in blocks if LOG_DATE_HEAD_RE.match(h))
+    if (not converted and not fm_dropped and order == sorted(order, reverse=True) and len(order) == dated
+            and len(blocks) == dated):
+        return original, 0
+    pre = lines[:first]
+    while pre and pre[-1].strip() == "":
+        pre = pre[:-1]
+    out = pre + [""]
+    for day in sorted(order, reverse=True):
+        out += ["## " + day] + groups[day] + [""]
+    return nl.join(out).rstrip("\r\n") + nl, converted
+
+def _fm_bounds(text):
+    """(start, end) of the frontmatter key lines: text[start:end] is the block between the --- fences."""
+    if not text.startswith("---"):
+        return None
+    end = text.find("\n---", 3)
+    return None if end == -1 else (4, end + 1)
+
+def migrate_page_text(text):
+    """Status vocabulary to OKF v0.3, and quoting of plain scalars YAML cannot parse. Returns (text, changes)."""
+    b = _fm_bounds(text)
+    if not b:
+        return text, []
+    head, block, tail = text[:b[0]], text[b[0]:b[1]], text[b[1]:]
+    changes, out = [], []
+    for ln in block.split("\n"):
+        m = re.match(r"^([A-Za-z_][\w-]*):[ \t]*(.*?)[ \t]*$", ln)
+        if m:
+            key, val = m.group(1), m.group(2)
+            if key == "status" and val.strip("'\"").lower() in STATUS_V03_MAP:
+                new = STATUS_V03_MAP[val.strip("'\"").lower()]
+                changes.append("status %s -> %s" % (val, new))
+                ln = "status: %s" % new
+            elif (val and val[:1] not in "\"'{[" and val not in (">", "|", ">-", "|-", ">+", "|+")
+                  and " #" not in val and _bad_plain_scalar(val)):
+                changes.append("quoted %s" % key)
+                ln = '%s: "%s"' % (key, val.replace("\\", "\\\\").replace('"', '\\"'))
+        out.append(ln)
+    return head + "\n".join(out) + tail, changes
+
+def migrate_root_index_text(text):
+    """Declare okf_version (OKF v0.3 §8.1) in the bundle-root index.md; with no frontmatter, also a title from the H1."""
+    b = _fm_bounds(text)
+    if b:
+        if re.search(r"^okf_version:", text[b[0]:b[1]], re.M):
+            return text, []
+        return text[:b[0]] + 'okf_version: "%s"\n' % OKF_SPEC_VERSION + text[b[0]:], ["okf_version added"]
+    h1 = next((l[2:].strip() for l in text.splitlines() if l.startswith("# ")), "")
+    fm = '---\nokf_version: "%s"\n' % OKF_SPEC_VERSION
+    if h1:
+        fm += 'title: "%s"\n' % h1.replace("\\", "\\\\").replace('"', '\\"')
+    return fm + "---\n\n" + text.lstrip("\n"), ["frontmatter with okf_version added"]
+
+def migrate_subindex_text(text):
+    """OKF v0.3 §8: an index.md below the bundle root has no frontmatter."""
+    b = _fm_bounds(text)
+    if not b:
+        return text, []
+    return text[b[1] + 4:].lstrip("\n"), ["frontmatter removed"]
+
+def run_migrate_v03(args):
+    """Bring this wiki to OKF v0.3 shape: log.md headings, status vocabulary, YAML-unsafe plain scalars, root index
+    okf_version, subdirectory index frontmatter. Files with uncommitted changes are skipped (someone else's work in
+    progress) unless --include-dirty. --dry-run reports without writing."""
+    chdir_repo_root()
+    wiki = find_wiki_dir(load_config())
+    if not wiki:
+        print("okf migrate-v03: no wiki directory found")
+        return 1
+    dry, include_dirty = "--dry-run" in args, "--include-dirty" in args
+    _, st = git("status", "--porcelain", "--untracked-files=all", "--", wiki, strip=False)
+    dirty = set(porcelain_paths(st or ""))
+    plan, total = [], 0
+    for rel, is_leaf in iter_pages(wiki):
+        total += 1
+        path = os.path.join(wiki, rel)
+        text = read_text(path)
+        base = os.path.basename(rel).lower()
+        if base == "log.md":
+            new, n = migrate_log_text(text)
+            changes = ["%d entr%s regrouped under date headings" % (n, "y" if n == 1 else "ies")] if new != text else []
+        elif base == "index.md" and not os.path.dirname(rel):
+            new, changes = migrate_root_index_text(text)
+            new, more = migrate_page_text(new)
+            changes += more
+        elif base == "index.md":
+            new, changes = migrate_subindex_text(text)
+        else:
+            new, changes = migrate_page_text(text)
+        if new != text:
+            plan.append((path, new, changes))
+    wrote = skipped = 0
+    for path, new, changes in plan:
+        if path in dirty and not include_dirty:
+            print("SKIP    %s: has uncommitted changes (not yours to rewrite) — %s" % (path, "; ".join(changes)))
+            skipped += 1
+            continue
+        print("%s %s: %s" % ("PLAN   " if dry else "MIGRATE", path, "; ".join(changes)))
+        if not dry:
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(new)
+            wrote += 1
+    print("okf migrate-v03: %d file(s) %s, %d skipped as uncommitted, %d already in shape"
+          % ((len(plan) - skipped) if dry else wrote, "to change" if dry else "changed", skipped, total - len(plan)))
+    return 0
+
 USAGE = """okf lint %s — usage: python3 .okf/lint.py <subcommand> [flags]
   lint [--quiet]                       structure guard (exit 1 on errors)
   noop-check                           CURRENT / STALE (per-commit) / NO-STATE
@@ -1909,6 +2165,7 @@ USAGE = """okf lint %s — usage: python3 .okf/lint.py <subcommand> [flags]
   upgrade-check                        run the SKILL's copy in a repo before upgrading .okf/ (read-only)
   claims [--n 12] [--seed S]           truth-audit sample (JSON); read-only
   refresh-contract [--template PATH]   replace an older contract block, keeping repo-specific lines
+  migrate-v03 [--dry-run] [--include-dirty]   OKF v0.3 shape: log headings, status vocab, YAML quoting, index metadata
 """ % OKF_LINT_VERSION
 
 def main():
@@ -1948,6 +2205,8 @@ def main():
         return run_claims(args)
     if cmd == "refresh-contract":
         return run_refresh_contract(args)
+    if cmd == "migrate-v03":
+        return run_migrate_v03(args)
     if cmd == "lint" or cmd.startswith("-"):
         return run_lint(quiet="--quiet" in args)
     print("okf: unknown subcommand %r\n%s" % (cmd, USAGE))

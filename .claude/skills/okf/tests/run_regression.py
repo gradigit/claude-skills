@@ -210,7 +210,7 @@ with open(os.path.join(d, "wiki", "concepts", "good.md"), "a", encoding="utf-8")
 payload = json.dumps({"tool_input": {"file_path": os.path.join(d, "WIKI", "concepts", "good.md")}})
 code, out = lint(d, "hook", stdin=payload)
 logtxt = open(os.path.join(d, "wiki/log.md")).read()
-logged = "auto | session edits" in logtxt and "concepts/good.md" in logtxt
+logged = "**Auto**: session edits" in logtxt and "concepts/good.md" in logtxt
 check("case-different path logged iff the filesystem is case-insensitive", logged == probe_ci, "probe_ci=%s logged=%s" % (probe_ci, logged))
 
 # ── RA-28. pre-commit git guard fires on code-only commits too (req-audit-v2 gap 1)
@@ -245,7 +245,7 @@ w(d, "wiki/concepts/good.md", open(os.path.join(d, "wiki/concepts/good.md")).rea
 payload = json.dumps({"tool_input": {"file_path": os.path.join(d, "wiki/concepts/good.md")}})
 code, out = lint(d, "hook", stdin=payload)
 logtxt = open(os.path.join(d, "wiki/log.md")).read()
-check("headerless log gets # header first", logtxt.startswith("# log") and "auto | session edits" in logtxt and "legacy freeform" in logtxt, logtxt)
+check("headerless log gets # header first", logtxt.startswith("# log") and "**Auto**: session edits" in logtxt and "legacy freeform" in logtxt, logtxt)
 
 # ── 19. hypotheses.md reserved (fresh m4)
 d = mkrepo("reserved")
@@ -445,7 +445,7 @@ w(d, "wiki/concepts/good.md", open(os.path.join(d, "wiki/concepts/good.md")).rea
 lint(d, "hook", stdin=json.dumps({"tool_input": {"file_path": os.path.join(d, "wiki/concepts/good.md")}}))
 logtxt = open(os.path.join(d, "wiki/log.md")).read()
 check("auto entry sits below the preamble and above the newest entry",
-      logtxt.index("Conventions live here.") < logtxt.index("auto | session edits") < logtxt.index("## [2026-07-01]"), logtxt)
+      logtxt.index("Conventions live here.") < logtxt.index("**Auto**: session edits") < logtxt.index("## [2026-07-01]"), logtxt)
 d = mkrepo("crlf")
 open(os.path.join(d, "wiki/log.md"), "wb").write(b"# log\r\n\r\n## [2026-07-01] ingest | x\r\nBody.\r\n")
 w(d, "wiki/concepts/good.md", open(os.path.join(d, "wiki/concepts/good.md")).read() + "\nEdited.\n")  # a real (uncommitted) edit
@@ -583,7 +583,7 @@ for i in range(5):
 sh(d, "git", "add", "-A"); sh(d, "git", "commit", "-qm", "pages")
 code, out = lint(d, "hook", stdin=json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}}))
 logtxt = open(os.path.join(d, "wiki/log.md")).read()
-check("first hook run without a baseline is silent and logs nothing", out.strip() == "" and "auto | session edits" not in logtxt, out + logtxt)
+check("first hook run without a baseline is silent and logs nothing", out.strip() == "" and "**Auto**: session edits" not in logtxt, out + logtxt)
 
 
 # ── 135. index entries must point at pages that exist (1.3.5, production audit 2026-10: a never-written page
@@ -644,6 +644,9 @@ w(d, "AGENTS.md", "# A\n<!-- okf:contract v4 -->\n## Knowledge base\n<!-- /okf:c
 code, out = lint(d, "lint")
 check("lint warns on a v4 contract once v5 is current", "contract v4" in out and "run /okf" in out, out)
 w(d, "AGENTS.md", "# A\n<!-- okf:contract v5 -->\n## Knowledge base\n<!-- /okf:contract v5 -->\n")
+code, out = lint(d, "lint")
+check("lint warns on a v5 contract once v6 is current", "contract v5" in out and "run /okf" in out, out)
+w(d, "AGENTS.md", "# A\n<!-- okf:contract v6 -->\n## Knowledge base\n<!-- /okf:contract v6 -->\n")
 code, out = lint(d, "lint")
 check("...and is quiet at the current contract version", "contract v" not in out, out)
 
@@ -717,11 +720,11 @@ w(d, "AGENTS.md", "# Repo\n\nRun the tests first.\n\n" + v1_text + "\n## Release
 sh(d, "git", "add", "-A"); sh(d, "git", "commit", "-qm", "v1 contract")
 code, out = lint(d, "refresh-contract", "--template", TEMPLATE)
 a = open(os.path.join(d, "AGENTS.md")).read()
-check("refresh-contract replaces a stock v1 block with the template", code == 0 and "okf:contract v5" in a and "okf:contract v1" not in a
+check("refresh-contract replaces a stock v1 block with the template", code == 0 and "okf:contract v6" in a and "okf:contract v1" not in a
       and "Repo-specific rules kept" not in a and "template text only" in out, out + a[:200])
 check("refresh-contract keeps everything outside the block", a.startswith("# Repo\n\nRun the tests first.") and a.rstrip().endswith("Tag every release."), a[-200:])
 code, out = lint(d, "refresh-contract", "--template", TEMPLATE)
-check("refresh-contract is idempotent (already current)", code == 0 and "already v5" in out, out)
+check("refresh-contract is idempotent (already current)", code == 0 and "already v6" in out, out)
 d = mkrepo("refreshcustom")
 custom = v1_text.replace("<!-- /okf:contract v1 -->", "Record URL, capture time and claim status for every source in `research/`.\n\n<!-- /okf:contract v1 -->")
 w(d, "AGENTS.md", "# Repo\n\n" + custom)
@@ -729,7 +732,7 @@ sh(d, "git", "add", "-A"); sh(d, "git", "commit", "-qm", "custom v1 contract")
 code, out = lint(d, "refresh-contract", "--template", TEMPLATE)
 a = open(os.path.join(d, "AGENTS.md")).read()
 kept_at = a.find("## Repo-specific rules kept from the previous okf contract")
-check("refresh-contract keeps repo-specific contract text below the new block", code == 0 and kept_at > a.find("<!-- /okf:contract v5 -->") > 0
+check("refresh-contract keeps repo-specific contract text below the new block", code == 0 and kept_at > a.find("<!-- /okf:contract v6 -->") > 0
       and "Record URL, capture time and claim status" in a[kept_at:], out + a[-400:])
 d = mkrepo("refreshdirty")
 w(d, "AGENTS.md", "# Repo\n\n" + v1_text)
@@ -962,7 +965,7 @@ v3_text = mod["OLD_CONTRACTS"][2].replace("{WIKI}", "wiki")
 w(d, "AGENTS.md", "# Repo\n\n" + v3_text); _commit(d, "v3 contract")
 code, out = lint(d, "refresh-contract", "--template", TEMPLATE)
 a = open(os.path.join(d, "AGENTS.md")).read()
-check("refresh-contract upgrades a stock v3 block to the current contract with nothing kept", code == 0 and "okf:contract v5" in a
+check("refresh-contract upgrades a stock v3 block to the current contract with nothing kept", code == 0 and "okf:contract v6" in a
       and "The code wins" in a and "Repo-specific rules kept" not in a, out)
 
 # ── 180. 1.5.1: legacy session-track is a silent no-op; refresh-contract tolerates ASCII hyphens for em dashes
@@ -979,18 +982,18 @@ check("refresh-contract treats a stock v1 block retyped with ASCII hyphens as te
 
 # ── 181. contract v5 (1.6.0): pages compress, so exact values come from the cited source
 # (blinded wiki-vs-sources test on a production repo: the wiki matched on shared questions but dropped specifics)
-check("the v5 template tells readers to open the cited source for exact values",
-      "open the source the page cites" in open(TEMPLATE).read() and "okf:contract v5" in open(TEMPLATE).read())
-check("OLD_CONTRACTS carries the published v4 template", len(mod["OLD_CONTRACTS"]) == 4
-      and mod["OLD_CONTRACTS"][3].startswith("<!-- okf:contract v4 -->"))
+check("the current template still tells readers to open the cited source for exact values",
+      "open the source the page cites" in open(TEMPLATE).read() and "okf:contract v6" in open(TEMPLATE).read())
+check("OLD_CONTRACTS carries the published v4 and v5 templates", len(mod["OLD_CONTRACTS"]) == 5
+      and mod["OLD_CONTRACTS"][3].startswith("<!-- okf:contract v4 -->") and mod["OLD_CONTRACTS"][4].startswith("<!-- okf:contract v5 -->"))
 d = mkrepo("refreshv4")
 v4_text = mod["OLD_CONTRACTS"][3].replace("{WIKI}", "wiki")
 w(d, "AGENTS.md", "# Repo\n\n" + v4_text + "\n## Repo-specific rules kept from the previous okf contract\n\nKeep the old rule.\n")
 _commit(d, "v4 contract")
 code, out = lint(d, "refresh-contract", "--template", TEMPLATE)
 a = open(os.path.join(d, "AGENTS.md")).read()
-check("refresh-contract upgrades a stock v4 block to v5 with nothing kept, text after the block untouched",
-      code == 0 and "template text only" in out and "okf:contract v5" in a and "okf:contract v4" not in a
+check("refresh-contract upgrades a stock v4 block to the current contract with nothing kept, text after the block untouched",
+      code == 0 and "template text only" in out and "okf:contract v6" in a and "okf:contract v4" not in a
       and "open the source the page cites" in a and a.count("Repo-specific rules kept") == 1 and a.rstrip().endswith("Keep the old rule."),
       out + a[-300:])
 d = mkrepo("refreshv4custom")
@@ -1000,8 +1003,80 @@ code, out = lint(d, "refresh-contract", "--template", TEMPLATE)
 a = open(os.path.join(d, "AGENTS.md")).read()
 kept_at = a.find("## Repo-specific rules kept from the previous okf contract")
 check("refresh-contract keeps only the repo's own paragraph from a customized v4 block",
-      code == 0 and "1 paragraph(s)" in out and kept_at > a.find("<!-- /okf:contract v5 -->") > 0
+      code == 0 and "1 paragraph(s)" in out and kept_at > a.find("<!-- /okf:contract v6 -->") > 0
       and "cites its register row" in a[kept_at:] and "knowledge from raw sources or chat history." not in a[kept_at:], out + a[-400:])
+
+# ── 182. OKF v0.3 (2.0.0): log shape, status vocabulary, YAML-safe frontmatter, bundle metadata, migrate-v03
+d = mkrepo("v03lint")
+w(d, "wiki/log.md", "# log\n\n## [2026-07-01] ingest | Bootstrap\n- body\n")
+w(d, "wiki/concepts/good.md", "---\ntype: reference\ntitle: Frobnicator retry contract\ndescription: Exponential backoff and 429 handling rules for the frobnicator client.\nstatus: verified\n---\n# Frob\nRetries with exponential backoff on 429, capped at five attempts, per the client spec [S1].\n## Sources\n[S1] Local: src/frob.py\n")
+code, out = lint(d, "lint")
+check("lint warns on pre-2.0 log headings and names migrate-v03", "pre-2.0 form" in out and "migrate-v03" in out, out)
+check("lint warns that status 'verified' is outside the OKF v0.3 vocabulary and suggests 'stable'", "status 'verified'" in out and "'stable'" in out, out)
+check("lint warns when the root index declares no okf_version", "okf_version" in out, out)
+w(d, "wiki/concepts/good.md", "---\ntype: reference\ntitle: Frobnicator retry contract\ndescription: Retry rules: backoff and 429 handling for the frobnicator client.\n---\n# Frob\nRetries with exponential backoff on 429, capped at five attempts, per the client spec [S1].\n## Sources\n[S1] Local: src/frob.py\n")
+code, out = lint(d, "lint")
+check("an unquoted ': ' inside a frontmatter value is an error (YAML 1.2 readers cannot parse it)", code == 1 and "not valid YAML" in out, out)
+w(d, "wiki/concepts/good.md", "---\ntype: reference\ntitle: Frobnicator retry contract\ndescription: \"Retry rules: backoff and 429 handling for the frobnicator client.\"\nstatus: stable\n---\n# Frob\nRetries with exponential backoff on 429, capped at five attempts, per the client spec [S1].\n## Sources\n[S1] Local: src/frob.py\n")
+code, out = lint(d, "lint")
+check("the same value quoted is accepted, and status 'stable' raises no status warning", "not valid YAML" not in out and "status '" not in out, out)
+
+d = mkrepo("v03migrate")
+w(d, "wiki/log.md", "---\ntitle: log\n---\n# log\n\nPreamble prose.\n\n## [2026-07-02] decision | Chose X\n- because Y\n\n## 2026-07-03\n* **Update**: newer v0.3 entry\n\n## [2026-07-02] auto | session edits\n- concepts/good.md\n\n## Sources\n- a trailing non-date section\n")
+w(d, "wiki/concepts/index.md", "---\ntype: index\ntitle: concepts\ndescription: Concept pages.\n---\n# concepts\n## Pages\n* [Good](good.md) — the frobnicator retry contract rules.\n")
+w(d, "wiki/concepts/good.md", "---\ntype: reference\ntitle: Frobnicator retry contract\ndescription: Retry rules: backoff and 429 handling.\nstatus: verified\n---\n# Frob\nRetries with exponential backoff on 429, capped at five attempts, per the client spec [S1].\n## Sources\n[S1] Local: src/frob.py\n")
+_commit(d, "pre-v03 wiki")
+code, out = lint(d, "migrate-v03", "--dry-run")
+check("migrate-v03 --dry-run writes nothing", "PLAN" in out and "already v" not in out and open(os.path.join(d, "wiki/concepts/good.md")).read().count("status: verified") == 1, out)
+code, out = lint(d, "migrate-v03")
+logtxt = open(os.path.join(d, "wiki/log.md")).read()
+heads = re.findall(r"^## (.*)$", logtxt, re.M)
+check("migrate-v03 regroups the log under one '## YYYY-MM-DD' heading per date, newest first, frontmatter dropped",
+      heads == ["2026-07-03", "2026-07-02"] and not logtxt.startswith("---") and "Preamble prose." in logtxt, logtxt)
+check("migrate-v03 turns '## [d] kind | Title' into a '* **Kind**: Title' bullet with its body indented beneath",
+      "* **Decision**: Chose X\n  - because Y" in logtxt and "* **Auto**: session edits" in logtxt, logtxt)
+check("migrate-v03 demotes a non-date '## ' heading to '### ' inside the entry above it", "### Sources" in logtxt, logtxt)
+page = open(os.path.join(d, "wiki/concepts/good.md")).read()
+check("migrate-v03 maps status verified -> stable and quotes a YAML-unsafe value", "status: stable" in page
+      and 'description: "Retry rules: backoff and 429 handling."' in page, page)
+idx = open(os.path.join(d, "wiki/index.md")).read()
+sub = open(os.path.join(d, "wiki/concepts/index.md")).read()
+check("migrate-v03 declares okf_version on the root index and strips frontmatter from subdirectory indexes",
+      idx.startswith('---\nokf_version: "0.3"\n') and not sub.startswith("---") and "# concepts" in sub, idx[:80] + " | " + sub[:40])
+code, out = lint(d, "migrate-v03")
+check("migrate-v03 is idempotent", "0 file(s) changed" in out, out)
+code, out = lint(d, "lint")
+check("after migrate-v03 the lint raises no v0.3 shape warning", code == 0 and "pre-2.0 form" not in out and "okf_version" not in out
+      and "status '" not in out and "not valid YAML" not in out and "frontmatter" not in out, out)
+d = mkrepo("v03dirty")
+w(d, "wiki/concepts/good.md", open(os.path.join(d, "wiki/concepts/good.md")).read().replace("---\n# Frob", "status: verified\n---\n# Frob"))
+code, out = lint(d, "migrate-v03")
+check("migrate-v03 skips a page with uncommitted changes (someone else's work in progress)",
+      "SKIP" in out and "status: verified" in open(os.path.join(d, "wiki/concepts/good.md")).read(), out)
+
+# v0.3 auto-log shape and the no-impact escape in that shape
+d = mkrepo("v03autolog")
+w(d, "wiki/log.md", "# Log\n\nPreamble.\n\n## 2026-07-01\n* **Ingest**: Bootstrap\n")
+w(d, "wiki/concepts/good.md", open(os.path.join(d, "wiki/concepts/good.md")).read() + "\nEdited.\n")
+lint(d, "hook", stdin=json.dumps({"tool_input": {"file_path": os.path.join(d, "wiki/concepts/good.md")}}))
+lint(d, "hook", stdin=json.dumps({"tool_input": {"file_path": os.path.join(d, "wiki/concepts/good.md")}}))
+logtxt = open(os.path.join(d, "wiki/log.md")).read()
+check("the auto-log writes '## <today>' / '* **Auto**: session edits' / '  - <page>' once, above the newest date",
+      logtxt.count("* **Auto**: session edits") == 1 and logtxt.count("  - concepts/good.md") == 1
+      and logtxt.index("Preamble.") < logtxt.index("## " + date.today().isoformat()) < logtxt.index("## 2026-07-01"), logtxt)
+w(d, "wiki/log.md", "# log\n\n## %s\n* **Auto**: session edits\n  - concepts/no-impact-notes.md\n" % date.today().isoformat())
+sys.path.insert(0, os.path.dirname(LINT))
+import importlib.util as _ilu
+_spec = _ilu.spec_from_file_location("okf_lint_mod", LINT); _m = _ilu.module_from_spec(_spec); _spec.loader.exec_module(_m)
+cwd0 = os.getcwd(); os.chdir(d)
+try:
+    noimp_auto = _m._no_impact_lines_today("wiki")
+    w(d, "wiki/log.md", "# log\n\n## %s\n* **No-impact**: tooling only\n" % date.today().isoformat())
+    noimp_real = _m._no_impact_lines_today("wiki")
+finally:
+    os.chdir(cwd0)
+check("a v0.3 '* **No-impact**:' entry under today's heading counts as the escape; an auto-log page named *no-impact* does not",
+      not noimp_auto and len(noimp_real) == 1, "%r %r" % (noimp_auto, noimp_real))
 
 print("\n=== %d passed, %d failed ===" % (len(PASS), len(FAIL)))
 sys.exit(1 if FAIL else 0)

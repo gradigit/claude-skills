@@ -32,13 +32,18 @@ Field rules (`type`, `title`, `description` REQUIRED; the rest optional):
   `reference`, `concept`, `decision`, `method`, `case-study`, `asset`, `idea`,
   `hypothesis`, `evidence`, `index`. Lint warns (never errors) on unknown types; a repo
   may customize the suggested vocab in `.okf/config.json` (still warn-only by design).
-- `status: verified | unverified | draft` — flip from `draft` once sourced.
+- `status: draft | stable | deprecated` (OKF v0.3 §5.4) — flip from `draft` once sourced. v0.3 readers treat any other
+  value as not current, so the pre-2.0 `verified`/`unverified` now draw a lint warning; `migrate-v03` maps them to
+  `stable`/`draft`. Retire a page with `status: deprecated` plus `superseded_by: <path>`.
+- Values are YAML 1.2: quote any value that contains `: ` ("Retry rules: backoff…"). The lint errors on an
+  unquoted one, because the official v0.3 validator cannot parse the page (2026-12 fleet check: 1 page of ~150).
 - Reserved files (`index.md`, `README.md`, `log.md`, `hypotheses.md`,
   `evidence-matrix.md`, `_plan.md`) are exempt from leaf-page frontmatter requirements.
-- **OKF v0.2 (2026-07) shapes are accepted** alongside the legacy ones above: `generated: { by, at }`
+- **OKF v0.2/v0.3 shapes are accepted** alongside the legacy ones above: `generated: { by, at }`
   (supersedes `timestamp`), nested `sources:` lists with `[^id]` footnotes (supersede `source:` +
-  `## Sources`), `verified: [{ by, at }]`, `status: draft | stable | deprecated`, and `stale_after`
-  (a passed value is a lint warning). Prefer v0.2 fields on new pages; lint never errors on either.
+  `## Sources`), `verified: [{ by, at }]` (v0.3: only events at or after `generated.at` count toward the trust
+  tier, and only `human:` actors give human-reviewed), and `stale_after` (a passed value is a lint warning).
+  Extension keys take an `x-<producer>-` prefix. Prefer the spec fields on new pages; lint never errors on either.
   Declared divergences from the spec: internal links stay relative (bundle-absolute `/x.md` breaks
   renderers — OKF #48/#157) and `raw/` is the capture dir (spec convention: `references/`).
 
@@ -61,7 +66,7 @@ failure (thin-page lint warning).
 ```
 wiki/
   index.md          # root catalog — thin, navigational, ≤200 lines
-  log.md            # append-only, newest-first: ## [YYYY-MM-DD] kind | Title
+  log.md            # newest-first, no frontmatter; '## YYYY-MM-DD' then '* **Kind**: Title' bullets (OKF v0.3 §9)
   raw/              # full-fidelity captured sources, verbatim (capture-then-synthesize)
   <topic>/index.md  # per-directory catalog: [Title](file.md) — description
   <topic>/<answerable-unit>.md
@@ -262,7 +267,8 @@ permanent block.
 
 ## Sources (abbreviated)
 
-Karpathy LLM-wiki gist · OKF SPEC.md v0.2 (GoogleCloudPlatform/open-knowledge-format; v0.1 lived in knowledge-catalog) ·
+Karpathy LLM-wiki gist · OKF SPEC.md v0.3 (open-knowledge-format/open-knowledge-format, commit 527e81a, 2026-11-18;
+v0.2 lived in GoogleCloudPlatform/open-knowledge-format, v0.1 in knowledge-catalog) and its `okf-generate` validator ·
 langchain-ai/openwiki source (no-op/state-guard/diff-budget mechanics) · Factory
 AutoWiki docs · ETH "Evaluating AGENTS.md" arXiv:2602.11988 · format study (text-to-SQL schema delivery, not repo context files)
 arXiv:2602.05447 · Claude Code hooks docs (Stop/prompt hooks, 8-block cap verified) ·

@@ -1,5 +1,30 @@
 # Changelog — okf skill
 
+## 2.0.0 (2026-12-03)
+
+OKF v0.3 (2026-11-19, now at github.com/open-knowledge-format/open-knowledge-format) made the spec normative, with
+a validator. Run against the six production wikis, that validator rejected all six: 494 errors, nearly all `log.md`
+headings in this skill's own `## [date] kind | Title` form, and one page whose frontmatter is not valid YAML. 103
+pages carried `status: verified`, which a v0.3 reader treats as not current. 2.0.0 makes the skill produce and keep
+v0.3-conformant wikis; after `migrate-v03` all six validate with 0 errors, and a second run changes nothing.
+
+- **Breaking: `log.md` is written in the v0.3 shape.** The auto-log writes `## YYYY-MM-DD` / `* **Auto**: session edits`
+  / `  - <page>`; the contract (v6) and the stop check ask for `* **No-impact**: <why>` under today's heading. Old
+  `## [date] no-impact | why` lines still count as the escape, so sessions on older contracts are not blocked.
+- **New `migrate-v03` command**: regroups the log under one date heading per day (newest first, bodies indented under
+  their entry, non-date headings demoted to `###`, log frontmatter dropped), maps `status: verified|unverified` to
+  `stable|draft`, quotes YAML-unsafe values, adds `okf_version: "0.3"` to the root index and strips frontmatter from
+  subdirectory indexes. Idempotent, `--dry-run`, and it skips files with uncommitted changes (someone else's work).
+- **Lint**: error on a frontmatter value that is not valid YAML as written; warnings for pre-v0.3 log headings, a
+  status outside `draft | stable | deprecated`, `superseded_by` without `deprecated`, a missing root `okf_version`
+  and frontmatter on subdirectory indexes.
+- **Contract v6** (Ship = update and authoring rules name the v0.3 log and status shapes); `refresh-contract` knows
+  the published v5 template; `upgrade-check` knows 1.6.0.
+- reference.md and the page template document the v0.3 status vocabulary, the trust-tier currency rule and YAML quoting.
+
+Upgrading: re-copy `.okf/lint.py`, `refresh-contract`, then `migrate-v03` and commit the result on its own.
+Regression suite: 181 → 198.
+
 ## 1.6.0 (2026-11-18)
 
 From a blinded wiki-vs-sources test on a production repo: 24 questions, answerers restricted to the wiki or to

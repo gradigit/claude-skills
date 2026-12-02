@@ -30,9 +30,10 @@ ranges and versions with the commit/date they were true at or the command that r
      type: free-text routing key; suggested vocab: reference | concept | decision |
        method | case-study | asset | idea | hypothesis | evidence | index
      description: REQUIRED, single line, no folded scalars (> or |)
-     status: verified | unverified | draft  — flip from draft when sourced
-     OKF v0.2 forms are equally accepted: generated: { by: <actor>, at: <ISO datetime+offset> },
-       status: draft | stable | deprecated, verified: [{ by, at }], stale_after: <datetime>,
+     status: draft | stable | deprecated (OKF v0.3) — flip from draft to stable when sourced
+     Quote any value that contains ': ' — the OKF v0.3 validator parses frontmatter as YAML 1.2
+     OKF v0.2/v0.3 forms are equally accepted: generated: { by: <actor>, at: <ISO datetime+offset> },
+       superseded_by: <path> (with status: deprecated), verified: [{ by, at }], stale_after: <datetime>,
        sources: [{ id, resource, title }] with [^id] footnotes instead of [S1] + ## Sources
      Replace every <placeholder>. Lint errors on placeholders left in type/title/description;
      elsewhere (tags, source, body, Sources) nothing catches them, so check before finishing. -->

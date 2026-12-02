@@ -1,4 +1,4 @@
-<!-- okf:contract v5 -->
+<!-- okf:contract v6 -->
 ## Knowledge base (OKF / LLM-wiki)
 
 This repo keeps a durable, agent-facing knowledge base under `{WIKI}/`. It survives compaction and
@@ -26,7 +26,8 @@ uncommitted page or capture is not durable: it does not survive `git clean`, a f
 machine. Never commit someone else's uncommitted work; tell the user about it instead.
 
 **Authoring rules.** One answerable unit per file · kebab-case filenames · flat YAML frontmatter with
-`type`, `title`, `description` (one distinguishing single-line sentence) · a per-directory `index.md`
+`type`, `title`, `description` (one distinguishing single-line sentence; quote a value that contains `: `),
+`status: draft | stable | deprecated` (OKF v0.3) · a per-directory `index.md`
 updated whenever a page is added or removed, listing only pages that exist (a later page says `planned`) ·
 relative links only · rewrite inbound links on rename ·
 retrieval is files + grep + index.md — no embeddings, BM25, rerankers, or alias indexes here.
@@ -34,9 +35,9 @@ retrieval is files + grep + index.md — no embeddings, BM25, rerankers, or alia
 **Single writer.** The main agent is the sole writer of `{WIKI}/`. Subagents inspect and report only.
 
 **Ship = update.** A change that invalidates a wiki page updates that page in the same commit; if a
-change truly has no knowledge impact, say so with `## [YYYY-MM-DD] no-impact | <why>` in
-`{WIKI}/log.md` dated today, or an `Okf-Impact: none` commit trailer. `{WIKI}/log.md` is the event
-log (newest first, `## [YYYY-MM-DD] kind | Title`).
+change truly has no knowledge impact, say so with `* **No-impact**: <why>` under today's heading in
+`{WIKI}/log.md`, or an `Okf-Impact: none` commit trailer. `{WIKI}/log.md` is the event log in the OKF
+v0.3 shape: one `## YYYY-MM-DD` heading per day, newest first, each entry a `* **Kind**: Title` bullet.
 
 **Maintenance.** To update, lint, audit, repair or migrate this knowledge base's structure, run `/okf`
 if you have the okf skill — it knows the review anchor, the lint and the hooks. Without it, follow
@@ -51,4 +52,4 @@ it; CI re-runs the lint. None of these judge knowledge quality — that is your 
 agent that has none, or a lite repo): append log entries yourself and run the lint before finishing.
 `.okf/` is repo-controlled code that runs on every edit, stop, and commit — review it as you would
 `husky/` or CI config.
-<!-- /okf:contract v5 -->
+<!-- /okf:contract v6 -->

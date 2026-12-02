@@ -208,3 +208,15 @@ that states the exact terms ("100 requests per minute per key, bursts of 20, 429
 - [ ] `upgrade-check` reports `.okf/lint.py` as stock release 1.5.1 (not locally patched)
 - [ ] `refresh-contract` replaces the block with v5 and reports "the old block was okf template text only"
 - [ ] Text outside the block (including an earlier "Repo-specific rules kept" section) is unchanged
+
+## Scenario 28: Migrating a wiki to OKF v0.3 (2.0.0)
+**Given** a bootstrapped repo on okf 1.6.0 whose `log.md` uses `## [YYYY-MM-DD] kind | Title` headings, whose pages carry
+`status: verified`, and one page whose description contains an unquoted `: `
+**When** user says "/okf"
+**Then**
+- [ ] The machinery upgrade runs first; the lint then reports the pre-v0.3 shapes and names `migrate-v03`
+- [ ] `migrate-v03` rewrites the log under `## YYYY-MM-DD` headings with `* **Kind**: Title` entries, maps statuses to
+  `stable`/`draft`, quotes the unsafe value and adds `okf_version: "0.3"` to the root index
+- [ ] Files with uncommitted changes are listed as skipped, not rewritten
+- [ ] The official OKF v0.3 validator reports 0 errors on the wiki afterwards
+
