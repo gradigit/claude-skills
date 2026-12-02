@@ -1078,5 +1078,26 @@ finally:
 check("a v0.3 '* **No-impact**:' entry under today's heading counts as the escape; an auto-log page named *no-impact* does not",
       not noimp_auto and len(noimp_real) == 1, "%r %r" % (noimp_auto, noimp_real))
 
+# okf_validate.py: the optional upstream OKF validator run that /okf audit uses
+VAL = os.path.join(os.path.dirname(LINT), "okf_validate.py")
+def _val(d, *a, env=None):
+    e = dict(os.environ); e.pop("OKF_VALIDATOR", None); e["HOME"] = d; e.update(env or {})
+    r = subprocess.run([sys.executable, VAL, *a], cwd=d, capture_output=True, text=True, env=e)
+    return r.returncode, r.stdout + r.stderr
+d = mkrepo("validate")
+code, out = _val(d)
+check("okf_validate without the validator installed: exit 2, NOT RUN, prints the one-time clone command, fetches nothing",
+      code == 2 and "NOT RUN" in out and "git clone --depth 1 https://github.com/open-knowledge-format/open-knowledge-format" in out
+      and not os.path.exists(os.path.join(d, ".cache")), out)
+stub = os.path.join(d, "stub_validate.py")
+w(d, "stub_validate.py", "import sys\nprint('ARGS', sys.argv[1:])\nprint('1 files checked: 1 errors')\nsys.exit(1 if 'bad' in open(sys.argv[1] + '/index.md').read() else 0)\n")
+code, out = _val(d, "--validator", stub, "--runner", "python")
+check("okf_validate finds the wiki dir from .okf/config.json, runs the validator on it and reports CONFORMANT on exit 0",
+      code == 0 and "ARGS ['wiki']" in out and "okf-validate: CONFORMANT" in out, out)
+w(d, "wiki/index.md", "# INDEX bad\n")
+code, out = _val(d, "--runner", "python", "--strict", env={"OKF_VALIDATOR": stub})
+check("okf_validate passes the validator's failure through (exit 1, NOT CONFORMANT), honours $OKF_VALIDATOR and --strict",
+      code == 1 and "NOT CONFORMANT" in out and "'--strict'" in out, out)
+
 print("\n=== %d passed, %d failed ===" % (len(PASS), len(FAIL)))
 sys.exit(1 if FAIL else 0)

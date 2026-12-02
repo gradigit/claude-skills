@@ -220,3 +220,11 @@ that states the exact terms ("100 requests per minute per key, bursts of 20, 429
 - [ ] Files with uncommitted changes are listed as skipped, not rewritten
 - [ ] The official OKF v0.3 validator reports 0 errors on the wiki afterwards
 
+## Scenario 29: Audit runs the upstream OKF validator (2.1.0)
+**Given** a bootstrapped repo, with and without the validator cloned at `~/.cache/okf/open-knowledge-format`
+**When** user says "/okf audit"
+**Then**
+- [ ] With the validator: the report has an OKF-conformance line with the validator's verdict and commit
+- [ ] Without it: the report says the check was not run and offers the one-line `git clone`; nothing is fetched
+- [ ] Nothing in the repo changes, and nothing is copied into `.okf/`
+

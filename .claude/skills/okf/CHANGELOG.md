@@ -1,5 +1,17 @@
 # Changelog — okf skill
 
+## 2.1.0 (2026-12-03)
+
+- **`/okf audit` checks OKF conformance with the spec's own validator.** New `scripts/okf_validate.py` finds Google's
+  reference validator (`open-knowledge-format/open-knowledge-format`, `skills/okf-generate/scripts/validate.py`;
+  `--validator`, `$OKF_VALIDATOR`, or a clone at `~/.cache/okf/open-knowledge-format`), runs it on the wiki with an
+  interpreter that has PyYAML (this one, or `uv run --with pyyaml`) and passes its verdict through: exit 0 conformant,
+  1 not, 2 not run. It never fetches anything: when the validator is missing it prints the one-time `git clone`.
+  It stays out of `.okf/` because the repo lint is stdlib-only by design, so `OKF_LINT_VERSION` stays 2.0.0 and no
+  repo needs an upgrade. Why: the 2.0.0 work found 494 validator errors that the okf lint had not flagged; the lint
+  now covers the shapes this skill writes, and the validator covers what people and other tools write.
+  Regression suite: 198 → 201.
+
 ## 2.0.0 (2026-12-03)
 
 OKF v0.3 (2026-11-19, now at github.com/open-knowledge-format/open-knowledge-format) made the spec normative, with
