@@ -1,8 +1,8 @@
 ---
 name: okf
-description: Bootstraps and maintains the agent knowledge base (OKF / Karpathy LLM-wiki) in a repo, and is the only correct way to change that wiki's structure: use it whenever the user asks to bootstrap, set up, create, migrate, repair, lint, audit or update a wiki or knowledge base for agents, asks whether the wiki is up to date or rotting, or mentions OKF, llm-wiki, the AGENTS.md contract or `.okf/`. Auto-detects repo state and routes to bootstrap (value-gated, full or lite), update, lint, audit, migrate or repair; installs the AGENTS.md contract, Claude Code and Codex hooks, git hooks, a git-tracking guard and a stdlib lint. Never hand-roll a knowledge base instead of using this skill. Do NOT use for ordinary documentation work (READMEs, docstrings, API docs) that does not involve the agent-maintained knowledge base.
-argument-hint: "[bootstrap|update|lint|audit|migrate|repair]"
-version: "2.1.0"
+description: Bootstraps and maintains the agent knowledge base (OKF / Karpathy LLM-wiki) in a repo, and is the only correct way to change that wiki's structure: use it whenever the user asks to bootstrap, set up, create, migrate, repair, lint, audit or update a wiki or knowledge base for agents, asks whether the wiki is up to date or rotting, asks to distill, capture or save what a chat session established into the wiki, or mentions OKF, llm-wiki, the AGENTS.md contract or `.okf/`. Auto-detects repo state and routes to bootstrap (value-gated, full or lite), update, lint, audit, migrate or repair, and on request distills a Claude Code or Codex session transcript into the wiki; installs the AGENTS.md contract, Claude Code and Codex hooks, git hooks, a git-tracking guard and a stdlib lint. Never hand-roll a knowledge base instead of using this skill. Do NOT use for ordinary documentation work (READMEs, docstrings, API docs) that does not involve the agent-maintained knowledge base.
+argument-hint: "[bootstrap|update|distill|lint|audit|migrate|repair]"
+version: "2.2.0"
 ---
 
 # OKF — bootstrap & maintain an agent knowledge base
@@ -12,11 +12,11 @@ Sets up and maintains a durable, agent-facing markdown wiki in the current repo:
 ## Workflow
 
 - [ ] 1. Detect repo state (§Detection) → route to a mode
-- [ ] 2. Run that mode's flow (§Bootstrap / §Update / §Lint / §Audit / §Migrate / §Repair)
+- [ ] 2. Run that mode's flow (§Bootstrap / §Update / §Distill / §Lint / §Audit / §Migrate / §Repair)
 - [ ] 3. Verify: lint passes, wiki git-tracked, contract + CLAUDE.md delegation + hooks intact
 - [ ] 4. Report visibly: show lint output, list pages touched, state what was skipped
 
-An explicit argument overrides detection: `/okf bootstrap|update|lint|audit|migrate|repair`.
+An explicit argument overrides detection: `/okf bootstrap|update|distill|lint|audit|migrate|repair`. `distill` is never auto-detected: it runs only when asked.
 
 ## Enforcement model — three layers, named honestly
 
@@ -91,6 +91,17 @@ Always also check: `git rev-parse --show-toplevel` succeeds (no git → bootstra
 
 **Ingest variant** (new source material): capture raw (and `git add` it) → synthesize into affected pages → cross-link → index if nav changed → log. Same budget discipline.
 
+## Distill (a session transcript → the wiki)
+
+Writes what a working session established into the wiki from its transcript: the "write as you go … including knowledge that arrives in conversation" rule, applied after the fact. Run it at the end of a substantive session (`/okf distill`) or later for a past one (`/okf distill <session-id>`). Why: in a pre-registered test on six real sessions (2026-12-03), later agents answered questions whose answer existed only in the chat at 15% from the repo as the session left it and at 97% after this distillation; 0 of 90 sampled distilled claims were wrong (Google Knowledge Compiler's `/distill-session`: 91%, at about 1.5× the tokens).
+
+1. **Needs a wiki** (§Detection row 1, full or lite); otherwise bootstrap first — lite is enough. `git status` first (invariant 9).
+2. **Pick the session:** `python3 <skill>/scripts/okf_session.py list` lists this repo's Claude Code and Codex sessions, newest first, marking `current` and `distilled` (its full id already appears in `log.md`). No argument means `current`; otherwise an id prefix from the list. A session already marked `distilled` is redone only when the user asks.
+3. **Render and read it:** `python3 <skill>/scripts/okf_session.py render <id|current>` writes numbered markdown (user and assistant text whole, tool calls and results truncated) to a temp dir outside the repo — it refuses a path inside — and prints the part paths. Read it even for the session you are in: compaction has already dropped detail from your context. One part (≤ ~100k tokens, the size every tested session fit): read all of it. Several parts: one read-only subagent per part returns candidate items (statement, kind, turn numbers, whether a later turn superseded it); check each against the cited turns before writing (invariant 3). The several-part path was not part of the test.
+4. **Choose what to record:** what a later agent working here would need and cannot get from the code and files alone — decisions and their reasons, the user's instructions and preferences for this repo (quote the user's words for decisions and approvals), findings and measurements, approaches that failed and why, what was left open, external facts learned. Skip what the repo already states correctly (grep it), chit-chat and tool noise. When the session changed its mind, record the final state and name the superseded one.
+5. **Write per [reference.md](reference.md):** update an existing page before creating one; one answerable unit per page; inference apart from evidence; `UNVERIFIED` on what the session did not establish. Cite `Session YYYY-MM-DD (<agent> <session-id>), turns [n]` — evidence from outside the repo. **Never copy the transcript, or long verbatim stretches of it, into the repo** (no `raw/` capture): it is private, and every later grep would hit it. Never copy credentials, tokens or personal data seen in tool output. In the test a session of 7–30 user turns produced 6–16 files.
+6. **Log and close out:** under today's heading `* **Distill**: Session <date> (<agent> <full session id>)` with the pages touched as sub-bullets (`list` matches the full id); index entries; lint; commit only the wiki files you wrote. Report pages created or updated, what you chose not to record and why, and the lint line.
+
 ## Lint
 
 `sh .okf/okf-py.sh lint` — deterministic, repo-local, stdlib-only; from a subdirectory use `sh "$(git rev-parse --show-toplevel)/.okf/okf-py.sh" lint`. Errors (exit 1): missing/malformed/placeholder frontmatter (placeholders are checked in `type`/`title`/`description`), multi-line values in required fields (`>`/`|` or an indented continuation line), a frontmatter value that is not valid YAML as written (an unquoted `: ` inside it — OKF v0.3 readers cannot parse the page), absolute internal links, `index.md` entries for pages that do not exist (a line saying `planned` downgrades to a warning), gitignored wiki or wiki files, cited local evidence that is untracked or gitignored (any citation spelling: `[S1] Local: path`, page-relative paths, markdown links, bullets, footnotes, `source:`), non-git repo, missing root index. Warnings: unknown `type`, forward/broken links in pages, an AGENTS.md contract older than the template, orphans (log.md links don't count), missing per-dir index, thin pages, missing citations (`## Sources`, `source:` or v0.2 `sources:`), untracked files (named), wiki edits uncommitted for more than 3 days, a CLAUDE.md holding only the text `AGENTS.md`, passed `stale_after`, >200-line root index, duplicate descriptions, symlinked pages, descriptions opening with a generic word, index entries that do not reuse a page's description verbatim, subdirectories before ~7 pages, and the OKF v0.3 shape checks: `log.md` headings that are not plain `## YYYY-MM-DD` dates, a `status` outside `draft | stable | deprecated`, `superseded_by` without `status: deprecated`, no `okf_version` on the root index, frontmatter on a subdirectory index. `migrate-v03` fixes all of these mechanically and is idempotent. The write-time hook surfaces the description and index checks while you author, whichever tool wrote the page (Edit, Write, apply_patch or a shell command): fix them then. Fix errors now; triage warnings visibly. `--help` prints usage; `claims` is the truth-check sampler (§Audit).
@@ -129,4 +140,4 @@ Identical files, contract and hooks. `.codex/hooks.json` carries the same Sessio
 
 Update when: (1) the user corrects a flow; (2) OKF spec moves past v0.3 or renames reserved files (config makes reserved names parameters); (3) lint changes — keep `scripts/okf_lint.py` and repo copies in sync (`lintVersion` is stamped in state files; re-copy on the next `/okf` run per repo); (4) a production repo patches `.okf/` locally — upstream it; (5) on every lint release, add the previous published `scripts/okf_lint.py` sha256 to `KNOWN_LINT_RELEASES` (and changed runner/githook hashes to `KNOWN_TEMPLATE_HASHES`), or `upgrade-check` flags repos on that version as locally patched; (6) on every contract version bump, append the previous published template to `OLD_CONTRACTS`, or `refresh-contract` keeps every stock block of that version as repo-specific text.
 
-Current version: 2.1.0 — see [CHANGELOG.md](CHANGELOG.md) for the production evidence behind each change.
+Current version: 2.2.0 — see [CHANGELOG.md](CHANGELOG.md) for the production evidence behind each change.

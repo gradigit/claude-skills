@@ -1,5 +1,22 @@
 # Changelog — okf skill
 
+## 2.2.0 (2026-12-03)
+
+- **New `/okf distill` mode: write what a session established into the wiki from its transcript.** It applies the
+  contract's "write as you go … including knowledge that arrives in conversation" rule after the fact: decisions and
+  reasons, the user's instructions, findings, dead ends, open items and final status, cited as
+  `Session <date> (<agent> <id>), turns [n]`, logged as `* **Distill**: Session …`. New `scripts/okf_session.py`
+  (stdlib; outside `.okf/`) lists a repo's Claude Code and Codex sessions (`~/.claude/projects/<slug>/`, Codex's
+  thread index or `~/.codex/sessions/**`, `.zst` rollouts on Python 3.14+), marks those already distilled, and renders
+  one to numbered markdown in a temp dir — it refuses to write inside the repo, since a transcript there is private
+  and pollutes every later grep — split into ~100k-token parts. Never auto-detected; runs only when asked.
+  Why: in a pre-registered blind test on six real sessions (2026-12-03; Sonnet answerers, two blind Opus graders),
+  answers to questions whose answer existed only in the chat rose from 14.6%
+  (repo as the session left it) to 97.4% after this distillation (KC `/distill-session` 90.6%, at ~1.5x the tokens);
+  0 of 90 sampled distilled claims were wrong; no harm on questions the repo already answered. The same test found
+  that raising the first-pass cap from 8 to 30 pages changed nothing (94.2 vs 95.8%, n=60), so invariant 4 stays.
+  `OKF_LINT_VERSION` stays 2.0.0; no repo needs an upgrade. Regression suite: 201 → 208.
+
 ## 2.1.0 (2026-12-03)
 
 - **`/okf audit` checks OKF conformance with the spec's own validator.** New `scripts/okf_validate.py` finds Google's

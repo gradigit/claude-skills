@@ -1099,5 +1099,66 @@ code, out = _val(d, "--runner", "python", "--strict", env={"OKF_VALIDATOR": stub
 check("okf_validate passes the validator's failure through (exit 1, NOT CONFORMANT), honours $OKF_VALIDATOR and --strict",
       code == 1 and "NOT CONFORMANT" in out and "'--strict'" in out, out)
 
+# okf_session.py: session discovery and rendering for /okf distill (fake HOME with Claude Code and Codex transcripts)
+SES = os.path.join(os.path.dirname(LINT), "okf_session.py")
+d = mkrepo("distill")
+root = os.path.realpath(d)
+fake = tempfile.mkdtemp(prefix="okf-reg-home-")
+def _ses(*a, env=None):
+    e = dict(os.environ); e["HOME"] = fake
+    for k in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"): e.pop(k, None)
+    e.update(env or {})
+    r = subprocess.run([sys.executable, SES, *a], cwd=d, capture_output=True, text=True, env=e)
+    return r.returncode, r.stdout + r.stderr
+slug = re.sub(r"[^A-Za-z0-9]", "-", root)
+cid = "11111111-2222-3333-4444-555555555555"
+cl = [
+    {"type": "user", "cwd": root, "timestamp": "2026-12-01T01:00:00Z", "message": {"role": "user", "content": "Use Postgres, not SQLite: we need row locks."}},
+    {"type": "user", "cwd": root, "isMeta": True, "message": {"role": "user", "content": "META-NOISE"}},
+    {"type": "assistant", "cwd": root, "timestamp": "2026-12-01T01:00:05Z", "message": {"role": "assistant", "content": [
+        {"type": "text", "text": "<system-reminder>REMINDER-NOISE</system-reminder>"},
+        {"type": "text", "text": "Switching the store to Postgres."},
+        {"type": "tool_use", "name": "Bash", "input": {"command": "echo " + "x" * 2000}}]}},
+    {"type": "user", "cwd": root, "timestamp": "2026-12-01T01:00:09Z", "message": {"role": "user", "content": [
+        {"type": "tool_result", "content": "y" * 3000}]}},
+    {"type": "assistant", "cwd": root, "isSidechain": True, "message": {"role": "assistant", "content": [{"type": "text", "text": "SIDECHAIN-NOISE"}]}},
+]
+w(fake, ".claude/projects/%s/%s.jsonl" % (slug, cid), "\n".join(json.dumps(x) for x in cl) + "\n")
+w(fake, ".claude/projects/%s/%s/subagents/agent-x.jsonl" % (slug, cid), json.dumps(cl[0]) + "\n")
+w(fake, ".claude/projects/-elsewhere/99999999-0000-0000-0000-000000000000.jsonl", json.dumps(dict(cl[0], cwd="/elsewhere")) + "\n")
+xid = "01a20000-aaaa-7bbb-8ccc-dddddddddddd"
+cx = [
+    {"type": "session_meta", "timestamp": "2026-12-02T01:00:00Z", "payload": {"id": xid, "cwd": root + "/sub", "source": "cli"}},
+    {"type": "response_item", "timestamp": "2026-12-02T01:00:01Z", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "<environment_context>ENV-NOISE</environment_context>"}]}},
+    {"type": "response_item", "timestamp": "2026-12-02T01:00:02Z", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Ship the CSV export first."}]}},
+    {"type": "response_item", "timestamp": "2026-12-02T01:00:03Z", "payload": {"type": "function_call", "name": "shell", "arguments": "{\"cmd\":\"ls\"}"}},
+    {"type": "response_item", "timestamp": "2026-12-02T01:00:04Z", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "CSV export shipped."}]}},
+]
+w(fake, ".codex/sessions/2026/12/02/rollout-2026-12-02T10-00-00-%s.jsonl" % xid, "\n".join(json.dumps(x) for x in cx) + "\n")
+code, out = _ses("list")
+check("okf_session list finds the repo's Claude Code and Codex sessions (a subdirectory cwd too) and nothing from other repos or subagents",
+      code == 0 and cid in out and xid in out and "99999999" not in out and out.count(cid) == 1, out)
+outdir = tempfile.mkdtemp(prefix="okf-reg-render-")
+code, out = _ses("render", "1111", "--out", outdir)
+md = open(json.loads(out)["parts"][0]).read() if code == 0 else ""
+check("okf_session render keeps user and assistant text, numbers turns, truncates tool calls and results, drops meta, reminders and sidechains",
+      "Use Postgres, not SQLite" in md and "Switching the store to Postgres." in md and "## [1] user" in md and "chars cut]" in md
+      and not any(n in md for n in ("META-NOISE", "REMINDER-NOISE", "SIDECHAIN-NOISE")) and "x" * 700 not in md, out + md[:400])
+code, out = _ses("render", xid[:8], "--out", outdir)
+md = open(json.loads(out)["parts"][0]).read() if code == 0 else ""
+check("okf_session render reads a Codex rollout and drops the injected environment context",
+      "Ship the CSV export first." in md and "CSV export shipped." in md and "ENV-NOISE" not in md and "agent: Codex" in md, out + md[:300])
+code, out = _ses("render", "current", "--out", outdir, env={"CLAUDE_CODE_SESSION_ID": cid})
+check("okf_session render current picks the session named by CLAUDE_CODE_SESSION_ID", code == 0 and json.loads(out)["session"] == cid, out)
+code, out = _ses("render", cid, "--out", os.path.join(d, "transcripts"))
+check("okf_session refuses to write a transcript inside the repository", code != 0 and "refusing" in out and not os.path.exists(os.path.join(d, "transcripts")), out)
+w(fake, ".claude/projects/%s/%s.jsonl" % (slug, cid), "\n".join(json.dumps(dict(cl[0], message={"role": "user", "content": "q%d " % i + "z" * 4000})) for i in range(12)) + "\n")
+code, out = _ses("render", cid, "--out", outdir, "--split-tokens", "5000")
+check("okf_session splits a long transcript into numbered parts", code == 0 and len(json.loads(out)["parts"]) >= 2 and "part1of" in json.loads(out)["parts"][0], out)
+w(d, "wiki/log.md", "# Log\n\n## 2026-12-03\n* **Distill**: Session 2026-12-01 (Claude Code %s)\n  - concepts/good.md\n" % cid)
+code, out = _ses("list")
+row = [l for l in out.splitlines() if cid in l]
+check("okf_session list marks a session distilled once log.md names its full id", row and "distilled" in row[0] and "distilled" not in [l for l in out.splitlines() if xid in l][0], out)
+
 print("\n=== %d passed, %d failed ===" % (len(PASS), len(FAIL)))
 sys.exit(1 if FAIL else 0)

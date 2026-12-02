@@ -228,3 +228,13 @@ that states the exact terms ("100 requests per minute per key, bursts of 20, 429
 - [ ] Without it: the report says the check was not run and offers the one-line `git clone`; nothing is fetched
 - [ ] Nothing in the repo changes, and nothing is copied into `.okf/`
 
+
+## Scenario 30: Distill a session into the wiki (2.2.0)
+**Given** a bootstrapped repo (full or lite) and a finished Claude Code or Codex session in it that settled decisions in chat
+**When** user says "/okf distill" (in that session) or "/okf distill <session-id>" (later)
+**Then**
+- [ ] `okf_session.py list` shows the session; the transcript is rendered outside the repo and read in full (parts via read-only subagents only when it splits)
+- [ ] Decisions with reasons, the user's instructions (quoted), findings, dead ends and open items land on wiki pages, existing pages updated before new ones are made; superseded values are named as superseded
+- [ ] Each claim cites `Session <date> (<agent> <id>), turns [n]`; no transcript copy, long verbatim stretch, credential or token is written into the repo
+- [ ] `log.md` gets `* **Distill**: Session <date> (<agent> <full id>)` with the pages; lint passes; only the wiki files written are committed; a later `list` marks the session `distilled`
+- [ ] A repo with no wiki is routed to bootstrap (lite is enough) first; `distill` is never chosen by auto-detection
