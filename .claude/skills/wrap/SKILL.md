@@ -1,9 +1,9 @@
 ---
 name: wrap
-description: Coordinates end-of-session documentation sync, an instruction-doc quality pass, and a handoff, with an optional fresh onboarding bundle. Captures the prior exchange and reports which requested stages ran and what they produced. Use when the user explicitly asks to wrap up the session, including /wrap in Claude Code and $wrap in Codex. Use handoff alone to save context or pickup to resume.
+description: Coordinates end-of-session documentation sync, an instruction-doc quality pass, a knowledge distill into the okf wiki in repos that have one, and a handoff, with an optional fresh onboarding bundle. Captures the prior exchange and reports which requested stages ran and what they produced. Use when the user explicitly asks to wrap up the session, including /wrap in Claude Code and $wrap in Codex. Use handoff alone to save context or pickup to resume.
 license: MIT
 metadata:
-  version: "1.7.0"
+  version: "1.8.0"
   author: gradigit
   updated: "2026-12-03"
   tags:
@@ -30,10 +30,11 @@ request to resume goes to `pickup`. Wrap installs no automatic hooks.
 
 | Argument | Requested work |
 | --- | --- |
-| None | Full docs sync, instruction-doc quality pass, canonical handoff |
+| None | Full docs sync, instruction-doc quality pass, knowledge distill (okf repos only), canonical handoff |
 | `--quick` | Pass `--quick` to `syncing-docs`. The other requested stages keep their normal scope. |
 | `--no-handoff` | Docs sync and instruction-doc quality only. Skip both handoff producers. |
 | `--with-fresh` | Request a fresh onboarding bundle after the canonical handoff stage. |
+| `--no-distill` | Skip the knowledge distill stage in an okf repo. |
 
 `--no-handoff` and `--with-fresh` conflict. If both are present, explain the
 conflict and stop before running any stage or changing files.
@@ -44,7 +45,7 @@ conflict and stop before running any stage or changing files.
 - [ ] For a requested handoff, capture the prior exchange before running sync or other stages.
 - [ ] Preflight the requested stages using the active client's skill catalog.
 - [ ] Ask the user about any decision a stage needs, apply the answer, and finish that stage.
-- [ ] Run docs sync, instruction-doc quality, canonical handoff, and requested fresh bundle in that order.
+- [ ] Run docs sync, instruction-doc quality, knowledge distill (okf repos), canonical handoff, and requested fresh bundle in that order.
 - [ ] Verify what was produced and report each stage's outcome.
 
 ## Capture the prior exchange
@@ -68,6 +69,7 @@ unknown, report that and continue with independent stages that are available.
 | --- | --- |
 | Docs sync | `syncing-docs`. If it invokes `managing-doc-manifest`, resolve that skill the same way. Record any direct manifest update allowed by syncing-docs as such. |
 | Instruction-doc quality | `claude-md-improver`. Use its registered plugin entry when the client exposes one. |
+| Knowledge distill | `okf` (its distill mode), only in an okf repo — AGENTS.md contains `<!-- okf:contract` — and unless `--no-distill` |
 | Canonical handoff | `handoff`, unless `--no-handoff` |
 | Fresh bundle | `handoff-fresh`, only for `--with-fresh` |
 
@@ -109,7 +111,14 @@ A pending approval is never the reason for **Wrap incomplete**.
    problems. An independently
    performed comparison of CLAUDE.md and AGENTS.md can be reported as a
    comparison. It does not complete the quality stage.
-3. **Canonical handoff.** Invoke `handoff` for the canonical snapshot in the
+3. **Knowledge distill** (okf repos only). Invoke `okf` with `distill current` (`/okf distill` in Claude Code,
+   `$okf distill` in Codex). It writes what this session established (decisions and reasons, the user's
+   instructions, findings, dead ends, open items) into the wiki from the session transcript, logs it and commits
+   the wiki pages. Run it after the instruction-doc stage and before the handoff, so the handoff can point at
+   the pages instead of restating them. Record the pages written, the lint line and the commit. In a repo
+   without an okf contract, mark the stage skipped (not unavailable). The docs-sync stage leaves session
+   learnings to this stage in an okf repo.
+4. **Canonical handoff.** Invoke `handoff` for the canonical snapshot in the
    current checkout, passing the captured exchange. Wrap coordinates any
    requested fresh bundle in the next stage. Record the output path and the
    producer's checks, including the schema marker, Last Exchange, Verify
@@ -118,7 +127,7 @@ A pending approval is never the reason for **Wrap incomplete**.
    created, checked clean tree with no commit needed, or commit failed. A usable artifact and a failed
    commit make this stage partial. Report any preexisting bundle's status
    from the actual artifact order, without deleting it.
-4. **Fresh bundle.** Run only for `--with-fresh`. Mark this stage unavailable
+5. **Fresh bundle.** Run only for `--with-fresh`. Mark this stage unavailable
    if the session cannot invoke `handoff-fresh`, regardless of earlier
    outcomes. If it is callable, invoke the producer with the captured
    exchange. Pass `--no-sync` only after a successful wrap docs sync in the
@@ -164,6 +173,7 @@ Wrap incomplete
 
 Docs sync — complete. Full sync ran and reported no drift.
 Instruction-doc quality — unavailable. The quality skill is absent from this session's catalog.
+Knowledge distill — skipped. No okf knowledge base in this repo.
 Canonical handoff — complete. HANDOFF.md passed the producer's schema and reference checks. The Git tree was clean.
 Fresh bundle — unavailable. The session could not invoke handoff-fresh.
 
@@ -180,5 +190,5 @@ Update this skill when:
 4. **Instruction-doc drift** — Tighten the shared-context parity pass.
 5. **Misreported outcome** — Add a case for the unavailable dependency, failed check, or unusable output.
 
-The latest version is 1.7.0. See [EVALUATIONS.md](EVALUATIONS.md) for regression
+The latest version is 1.8.0. See [EVALUATIONS.md](EVALUATIONS.md) for regression
 scenarios and [CHANGELOG.md](CHANGELOG.md) for the release history.

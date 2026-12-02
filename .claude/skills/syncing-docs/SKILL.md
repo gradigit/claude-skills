@@ -1,9 +1,9 @@
 ---
 name: syncing-docs
-description: Detects drift between code and all project state files. Fixes docs it owns (CLAUDE.md, AGENTS.md, README.md, ARCHITECTURE.md). Flags inconsistencies in files owned by other skills (TODO.md, HANDOFF.md, architect/, handoff-fresh bundle files). Captures session learnings into CLAUDE.md and AGENTS.md. Activates when user asks to "sync docs", "update docs", "refresh docs", or uses /sync-docs. Supports --dry-run, --quick, and --refresh-fresh-bundle.
+description: Detects drift between code and all project state files. Fixes docs it owns (CLAUDE.md, AGENTS.md, README.md, ARCHITECTURE.md). Flags inconsistencies in files owned by other skills (TODO.md, HANDOFF.md, architect/, handoff-fresh bundle files). Captures session learnings into CLAUDE.md and AGENTS.md, except in a repo with an okf knowledge base, where they belong in the wiki. Activates when user asks to "sync docs", "update docs", "refresh docs", or uses /sync-docs. Supports --dry-run, --quick, and --refresh-fresh-bundle.
 license: MIT
 metadata:
-  version: "2.6.0"
+  version: "2.7.0"
   author: gradigit
   tags:
     - documentation
@@ -27,7 +27,7 @@ Detects drift between code and project state files. Fixes docs it owns, flags in
 - [ ] 2. Identify what changed since last sync
 - [ ] 3. Map changes to affected files
 - [ ] 4. Fix drift in owned docs (or preview if --dry-run)
-- [ ] 5. Capture session learnings into CLAUDE.md + AGENTS.md (skip if --quick)
+- [ ] 5. Capture session learnings into CLAUDE.md + AGENTS.md (skip if --quick, or in an okf repo)
 - [ ] 6. Cross-file consistency check (skip if --quick)
 - [ ] 7. Update .doc-manifest.yaml
 - [ ] 8. Refresh handoff-fresh bundle (optional)
@@ -40,6 +40,18 @@ Detects drift between code and project state files. Fixes docs it owns, flags in
 - `--quick`: Drift fix only — skip session learnings (step 5) and cross-file checks (step 6)
 - `--refresh-fresh-bundle`: After sync, run `/handoff-fresh --no-sync` so fresh-agent onboarding files are regenerated from latest docs/state
 - No args: Full sync — drift fix + session learnings + cross-file consistency
+
+## Repos with an okf knowledge base
+
+A repo whose AGENTS.md contains `<!-- okf:contract` keeps its durable knowledge in a wiki that the `okf` skill
+maintains, and its contract says AGENTS.md routes and does not summarize. There:
+
+- **Skip Step 5.** Session learnings are knowledge, and they go to the wiki through `/okf distill` (wrap runs it).
+  Say so in the summary instead of proposing CLAUDE.md or AGENTS.md lines.
+- **Never edit inside the `<!-- okf:contract … -->` block**; `/okf repair` owns it.
+- **A CLAUDE.md that only imports AGENTS.md (`@AGENTS.md`) stays one line.** Put a drift fix for shared context in
+  AGENTS.md, outside the contract block.
+- The wiki directory is not an owned doc: leave its pages to `okf`; report a wiki page you saw go stale.
 
 ## File Ownership
 
@@ -188,6 +200,8 @@ Cross-reference against the codebase:
 If `--dry-run`: Skip Task agent. Output planned changes as preview.
 
 ## Step 5: Capture Session Learnings
+
+**Skip in an okf repo** (see Repos with an okf knowledge base).
 
 **Skip if `--quick`.**
 
@@ -380,6 +394,7 @@ Update this skill when:
 4. **On cross-file miss**: Inconsistency between files went undetected → add check to Step 6
 
 **Applied Learnings:**
+- v2.7.0: In a repo with an okf knowledge base, session learnings go to the wiki via `/okf distill`, not to CLAUDE.md/AGENTS.md; the okf contract block and a one-line `@AGENTS.md` CLAUDE.md are left alone.
 - v2.6.0: Added AGENTS.md as owned instruction doc and synchronized shared-context + session-learning maintenance across CLAUDE.md/AGENTS.md.
 - v2.5.0: Added watched-file coverage for handoff-fresh `session-log-digest.md` and `session-log-chunk.md` continuity artifacts.
 - v2.4.0: Added cross-file contradiction check for handoff-fresh `claude.md`/`agents.md` shared-context parity drift.

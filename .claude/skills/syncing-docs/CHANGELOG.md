@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.7.0] - 2026-12-03
+
+### Changed
+- In a repo with an okf knowledge base (AGENTS.md contains `<!-- okf:contract`), Step 5 is skipped: session
+  learnings go to the wiki through `/okf distill`, which `wrap` now runs there.
+- Drift fixes never edit inside the okf contract block and keep a one-line `@AGENTS.md` CLAUDE.md one line.
+
+### Why
+The okf contract keeps knowledge in the wiki and AGENTS.md as a router; Step 5 proposed the same knowledge as
+CLAUDE.md/AGENTS.md lines, and a line added to an import-only CLAUDE.md breaks the delegation.
+
 ## [2.6.0] - 2026-02-21
 
 ### Added

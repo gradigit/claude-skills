@@ -94,3 +94,14 @@ Also exercise this scenario with a successful docs sync and only handoff-fresh d
 - [ ] On decline, writes nothing and reports the stage complete as declined.
 - [ ] Does not end the report with an open question and does not report **Wrap incomplete** because of the decision.
 - [ ] The handoff records the decision, not a pending approval.
+
+## Scenario 10: Wrap in a repo with an okf knowledge base (functional)
+
+**Given** a repo whose AGENTS.md contains an `<!-- okf:contract -->` block, with `okf` model-invocable, after a session that settled decisions in chat
+**When** the user invokes `/wrap` (or `$wrap` in Codex)
+**Then**
+
+- [ ] Docs sync skips session learnings and does not touch the contract block or a one-line `@AGENTS.md` CLAUDE.md.
+- [ ] Runs `okf` distill on the current session after the quality stage and before the handoff; reports the pages written, the lint line and the commit.
+- [ ] The handoff points at the distilled pages instead of restating them.
+- [ ] With `--no-distill`, the stage is reported as skipped; in a repo without the contract it is reported as skipped, never unavailable.

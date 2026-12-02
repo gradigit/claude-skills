@@ -77,11 +77,11 @@ These four form a lifecycle: create a skill, update it as you iterate, audit it 
 | [handoff](.claude/skills/handoff/) | 3.2.0 | Creates HANDOFF.md so new sessions can pick up where the last one left off — incl. a verbatim last-exchange section and a machine-runnable verify block (defaults to local git-ignore for handoff artifacts) |
 | [handoff-fresh](.claude/skills/handoff-fresh/) | 1.11.0 | Builds a fork-safe onboarding bundle for a brand-new agent in forked/new-folder repos; OKF-lite bundle layout + verbatim/verify artifacts (defaults to local git-ignore for bundle artifacts) |
 | [pickup](.claude/skills/pickup/) | 1.3.0 | The **consumer** counterpart: reads whatever handoff/handoff-fresh/wrap wrote, enforces full read + receipts, replays the verbatim last exchange, and runs a verify-still-true gate before acting |
-| [syncing-docs](.claude/skills/syncing-docs/) | 2.6.0 | Detects drift between code and project state files, fixes owned docs (CLAUDE.md + AGENTS.md) |
+| [syncing-docs](.claude/skills/syncing-docs/) | 2.7.0 | Detects drift between code and project state files, fixes owned docs (CLAUDE.md + AGENTS.md); in okf repos leaves session learnings to the wiki |
 | [managing-doc-manifest](.claude/skills/managing-doc-manifest/) | 1.0.0 | Creates `.doc-manifest.yaml` — a registry of docs and their code references |
-| [wrap](.claude/skills/wrap/) | 1.7.0 | Coordinates available closeout stages and reports their verified results. Can request a fresh bundle. |
+| [wrap](.claude/skills/wrap/) | 1.8.0 | Coordinates available closeout stages and reports their verified results. Distills the session into the okf wiki in repos that have one. Can request a fresh bundle. |
 
-During work, `syncing-docs` keeps documentation in sync with code. At closeout, `wrap` runs the available docs sync, instruction-doc quality, and canonical handoff stages in order. The default artifact target is a root `HANDOFF.md` for continuing in the current checkout. Request `--with-fresh` to add a bundle for a fresh recipient. The report lists completed and unavailable stages, artifact paths, and actual validation results.
+During work, `syncing-docs` keeps documentation in sync with code. At closeout, `wrap` runs the available docs sync, instruction-doc quality, knowledge distill (repos with an okf wiki), and canonical handoff stages in order. The default artifact target is a root `HANDOFF.md` for continuing in the current checkout. Request `--with-fresh` to add a bundle for a fresh recipient. The report lists completed and unavailable stages, artifact paths, and actual validation results.
 
 In the next session, invoke `pickup` with the syntax below. It selects the applicable handoff, accounts for required reads, restores the captured exchange, and verifies state before action. “Read HANDOFF.md and continue” can activate pickup when the client exposes it for model invocation.
 
@@ -157,6 +157,7 @@ Claude Code sessions are stateless — context is lost on `/clear` or crash. Aft
 ```
 wrap ──→ syncing-docs ──→ managing-doc-manifest
   │
+  └──→ okf distill (repos with an okf wiki)
   └──→ handoff ───────────┐
   └──→ handoff-fresh ─────┤ (optional via --with-fresh)
                           │  writes artifacts

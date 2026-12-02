@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.8.0] - 2026-12-03
+
+### Added
+- Knowledge distill stage: in a repo with an okf knowledge base (AGENTS.md contains `<!-- okf:contract`), wrap
+  runs `okf`'s distill mode after the instruction-doc stage and before the handoff, writing what the session
+  established into the wiki from the session transcript. `--no-distill` skips it; elsewhere it is reported as
+  skipped.
+
+### Why
+In those repos the docs-sync stage used to propose session learnings as CLAUDE.md/AGENTS.md lines, which the okf
+contract routes to the wiki. A pre-registered test on six real sessions found that distilling the transcript made
+knowledge that existed only in the chat answerable for later agents (15% to 91-97%). syncing-docs 2.7.0 leaves
+that step to this stage.
+
 ## [1.7.0] - 2026-12-03
 
 ### Changed

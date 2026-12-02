@@ -43,3 +43,12 @@
 **Then**
 - [ ] syncing-docs does NOT activate
 - [ ] handoff activates instead
+
+## Scenario 5: Repo with an okf knowledge base (functional)
+
+**Given** a repo whose AGENTS.md contains an `<!-- okf:contract v6 -->` block and whose CLAUDE.md is the single line `@AGENTS.md`, after a session that settled decisions in chat
+**When** user says "/sync-docs"
+**Then**
+- [ ] Skips session-learnings capture and says the knowledge belongs in the wiki via `/okf distill`
+- [ ] Leaves the contract block byte-identical and CLAUDE.md one line; any shared-context drift fix lands in AGENTS.md outside the block
+- [ ] Does not edit wiki pages; reports a stale page it noticed
