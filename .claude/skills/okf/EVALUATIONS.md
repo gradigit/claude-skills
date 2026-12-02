@@ -236,5 +236,6 @@ that states the exact terms ("100 requests per minute per key, bursts of 20, 429
 - [ ] `okf_session.py list` shows the session; the transcript is rendered outside the repo and read in full (parts via read-only subagents only when it splits)
 - [ ] Decisions with reasons, the user's instructions (quoted), findings, dead ends and open items land on wiki pages, existing pages updated before new ones are made; superseded values are named as superseded
 - [ ] Each claim cites `Session <date> (<agent> <id>), turns [n]`; no transcript copy, long verbatim stretch, credential or token is written into the repo
-- [ ] `log.md` gets `* **Distill**: Session <date> (<agent> <full id>)` with the pages; lint passes; only the wiki files written are committed; a later `list` marks the session `distilled`
+- [ ] `log.md` gets `* **Distill**: Session <date> (<agent> <full id>) through <ended>` with the pages; lint passes; only the wiki files written are committed; the render is deleted with `clean`; a later `list` marks the session `distilled`, or `distilled to <ts> + newer turns` once the session goes on
+- [ ] Text labelled `injected:<tag>` or `compaction-summary` is never quoted as the user's words; a Codex thread spanning several rollout files is read whole
 - [ ] A repo with no wiki is routed to bootstrap (lite is enough) first; `distill` is never chosen by auto-detection

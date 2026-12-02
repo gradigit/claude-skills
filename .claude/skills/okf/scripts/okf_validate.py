@@ -54,9 +54,18 @@ def validator_rev(path):
         return ""
 
 
+def _imports_yaml(cmd):
+    # check with the exact interpreter and flags the validator will run under: `-I` ignores the user site and
+    # PYTHONPATH, so a PyYAML found there by this process is not visible to the validator
+    try:
+        return subprocess.run(cmd + ["-c", "import yaml"], capture_output=True, timeout=60).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def runner_cmd(mode):
-    has_yaml = importlib.util.find_spec("yaml") is not None
-    if mode == "python" or (mode == "auto" and has_yaml):
+    if mode == "python" or (mode == "auto" and importlib.util.find_spec("yaml") is not None
+                            and _imports_yaml([sys.executable, "-I"])):
         return [sys.executable, "-I"]
     if mode in ("uv", "auto") and shutil.which("uv"):
         return ["uv", "run", "--no-project", "--with", "pyyaml", "python3", "-I"]
@@ -96,6 +105,9 @@ def main(argv=None):
     sys.stdout.write(out if out.endswith("\n") or not out else out + "\n")
     if r.returncode not in (0, 1):
         print("okf-validate: NOT RUN - validator exited %d" % r.returncode)
+        return 2
+    if "Traceback (most recent call last)" in out:  # a crash also exits 1; it is not a verdict on the wiki
+        print("okf-validate: NOT RUN - the validator crashed (see the traceback above; a missing PyYAML is the usual cause)")
         return 2
     rev = validator_rev(val)
     print("okf-validate: %s (validator %s%s, wiki %s)" % (

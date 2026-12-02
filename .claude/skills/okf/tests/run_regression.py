@@ -1106,7 +1106,7 @@ root = os.path.realpath(d)
 fake = tempfile.mkdtemp(prefix="okf-reg-home-")
 def _ses(*a, env=None):
     e = dict(os.environ); e["HOME"] = fake
-    for k in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"): e.pop(k, None)
+    for k in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID"): e.pop(k, None)
     e.update(env or {})
     r = subprocess.run([sys.executable, SES, *a], cwd=d, capture_output=True, text=True, env=e)
     return r.returncode, r.stdout + r.stderr
@@ -1137,7 +1137,7 @@ cx = [
 w(fake, ".codex/sessions/2026/12/02/rollout-2026-12-02T10-00-00-%s.jsonl" % xid, "\n".join(json.dumps(x) for x in cx) + "\n")
 code, out = _ses("list")
 check("okf_session list finds the repo's Claude Code and Codex sessions (a subdirectory cwd too) and nothing from other repos or subagents",
-      code == 0 and cid in out and xid in out and "99999999" not in out and out.count(cid) == 1, out)
+      code == 0 and cid in out and xid in out and "99999999" not in out and out.count(cid) == 1 and "agent-x" not in out, out)
 outdir = tempfile.mkdtemp(prefix="okf-reg-render-")
 code, out = _ses("render", "1111", "--out", outdir)
 md = open(json.loads(out)["parts"][0]).read() if code == 0 else ""
@@ -1150,6 +1150,19 @@ check("okf_session render reads a Codex rollout and drops the injected environme
       "Ship the CSV export first." in md and "CSV export shipped." in md and "ENV-NOISE" not in md and "agent: Codex" in md, out + md[:300])
 code, out = _ses("render", "current", "--out", outdir, env={"CLAUDE_CODE_SESSION_ID": cid})
 check("okf_session render current picks the session named by CLAUDE_CODE_SESSION_ID", code == 0 and json.loads(out)["session"] == cid, out)
+code, out = _ses("render", "current", "--out", outdir, env={"CODEX_THREAD_ID": xid})
+check("okf_session render current picks the Codex thread named by CODEX_THREAD_ID", code == 0 and json.loads(out)["session"] == xid, out)
+code, out = _ses("render", "current", "--out", outdir)
+check("okf_session render current without a session id in the environment says it guessed", code == 0 and "guessed" in out, out)
+w(fake, ".claude/projects/%s/%s.jsonl" % (slug, cid), "\n".join(json.dumps(x) for x in cl + [
+    {"type": "user", "cwd": root, "isCompactSummary": True, "timestamp": "2026-12-01T02:00:00Z",
+     "message": {"role": "user", "content": "This session is being continued from a previous conversation. SUMMARY-TEXT"}}]) + "\n")
+code, out = _ses("render", cid, "--out", outdir)
+md = open(json.loads(out)["parts"][0]).read() if code == 0 else ""
+code2, lst = _ses("list")
+check("okf_session renders a compaction summary as such, never as a user turn, and does not count it as one",
+      "compaction-summary" in md and "SUMMARY-TEXT" in md and json.loads(out)["user_turns"] == 1
+      and re.search(r"%s\s+1\s" % cid, lst) is not None, out + lst)
 code, out = _ses("render", cid, "--out", os.path.join(d, "transcripts"))
 check("okf_session refuses to write a transcript inside the repository", code != 0 and "refusing" in out and not os.path.exists(os.path.join(d, "transcripts")), out)
 w(fake, ".claude/projects/%s/%s.jsonl" % (slug, cid), "\n".join(json.dumps(dict(cl[0], message={"role": "user", "content": "q%d " % i + "z" * 4000})) for i in range(12)) + "\n")
@@ -1159,6 +1172,113 @@ w(d, "wiki/log.md", "# Log\n\n## 2026-12-03\n* **Distill**: Session 2026-12-01 (
 code, out = _ses("list")
 row = [l for l in out.splitlines() if cid in l]
 check("okf_session list marks a session distilled once log.md names its full id", row and "distilled" in row[0] and "distilled" not in [l for l in out.splitlines() if xid in l][0], out)
+w(d, "wiki/log.md", "# Log\n\n## 2026-12-03\n* **Distill**: Session 2026-12-01 (Claude Code %s) through 2026-11-30T00:00:00Z\n" % cid)
+code, out = _ses("list")
+row = [l for l in out.splitlines() if cid in l]
+check("okf_session list flags a distilled session that went on after its 'through' time", row and "newer turns" in row[0], out)
+code, out = _ses("render", cid, "--out", outdir, "--since", "2026-12-01T00:30:00Z")
+code2, out2 = _ses("render", cid, "--out", outdir, "--since", "2026-12-01T02:00:00Z")
+check("okf_session render --since keeps only turns after the timestamp",
+      code == 0 and json.loads(out)["turns"] == 12 and code2 == 0 and json.loads(out2)["turns"] == 0, out + out2)
+
+# rendered transcripts are private: default dir 0700, files 0600; clean removes them
+tmpbase = tempfile.mkdtemp(prefix="okf-reg-tmp-")
+code, out = _ses("render", cid, env={"TMPDIR": tmpbase})
+part = json.loads(out)["parts"][0] if code == 0 else ""
+dmode = oct(os.stat(os.path.dirname(part)).st_mode & 0o777) if part else ""
+fmode = oct(os.stat(part).st_mode & 0o777) if part else ""
+check("okf_session renders into a 0700 directory as 0600 files", dmode == "0o700" and fmode == "0o600", "%s %s %s" % (dmode, fmode, out))
+code, out = _ses("clean", cid, env={"TMPDIR": tmpbase})
+check("okf_session clean removes the render (and its now-empty directory)", code == 0 and part and not os.path.exists(part) and not os.path.exists(os.path.dirname(part)), out)
+foreign = os.path.join(tmpbase, "okf-distill-%d" % os.getuid())
+os.symlink(tempfile.mkdtemp(prefix="okf-reg-elsewhere-"), foreign)
+code, out = _ses("render", cid, env={"TMPDIR": tmpbase})
+check("okf_session refuses a default render dir that is a symlink (shared /tmp)", code != 0 and "not a plain directory" in out, out)
+
+# Codex: injected runtime text is labelled, not passed off as the user's words; Claude queued input is kept
+xid2 = "01a20000-bbbb-7bbb-8ccc-eeeeeeeeeeee"
+cx2 = [dict(cx[0], payload=dict(cx[0]["payload"], id=xid2))]
+cx2 += [
+    {"type": "response_item", "timestamp": "2026-12-02T02:00:01Z", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "<skill>\nSKILL-BODY " + "s" * 900 + "\n</skill>"}]}},
+    {"type": "response_item", "timestamp": "2026-12-02T02:00:02Z", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "<subagent_notification>SUB-DONE</subagent_notification>"}]}},
+    {"type": "response_item", "timestamp": "2026-12-02T02:00:03Z", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "<send_user_message_question_reply>Yes, ship it</send_user_message_question_reply>"}]}},
+    {"type": "response_item", "timestamp": "2026-12-02T02:00:04Z", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Drop the XML export."}]}},
+]
+w(fake, ".codex/sessions/2026/12/02/rollout-2026-12-02T11-00-00-%s.jsonl" % xid2, "\n".join(json.dumps(x) for x in cx2) + "\n")
+code, out = _ses("render", xid2[:13], "--out", outdir)
+md = open(json.loads(out)["parts"][0]).read() if code == 0 else ""
+check("okf_session labels Codex-injected skill bodies and notifications 'injected:<tag>', clipped, and counts only real user turns",
+      "injected:skill" in md and "injected:subagent_notification" in md and "s" * 600 not in md
+      and "Yes, ship it" in md and "Drop the XML export." in md and json.loads(out)["user_turns"] == 2, out + md[:600])
+cq = [
+    {"type": "user", "cwd": root, "timestamp": "2026-12-04T01:00:00Z", "message": {"role": "user", "content": "Start the migration."}},
+    {"type": "attachment", "cwd": root, "timestamp": "2026-12-04T01:00:10Z", "attachment": {"type": "queued_command", "prompt": "Actually skip the users table.", "origin": {"kind": "human"}}},
+    {"type": "attachment", "cwd": root, "timestamp": "2026-12-04T01:00:20Z", "attachment": {"type": "queued_command", "prompt": "Also add an index.", "origin": {"kind": "human"}}},
+    {"type": "user", "cwd": root, "timestamp": "2026-12-04T01:00:30Z", "message": {"role": "user", "content": "Also add an index."}},
+    {"type": "attachment", "cwd": root, "timestamp": "2026-12-04T01:00:40Z", "attachment": {"type": "queued_command", "prompt": "<task-notification>X</task-notification>", "origin": {"kind": "task-notification"}}},
+]
+qid = "22222222-3333-4444-5555-666666666666"
+w(fake, ".claude/projects/%s/%s.jsonl" % (slug, qid), "\n".join(json.dumps(x) for x in cq) + "\n")
+code, out = _ses("render", qid, "--out", outdir)
+md = open(json.loads(out)["parts"][0]).read() if code == 0 else ""
+check("okf_session keeps input typed while Claude Code was busy (queued_command) once, and skips task notifications",
+      "Actually skip the users table." in md and md.count("Also add an index.") == 1 and "task-notification" not in md, md[:800])
+
+# Codex thread index: segments of one thread render together; subagent threads (source or thread_source) are excluded
+import sqlite3
+fake2 = tempfile.mkdtemp(prefix="okf-reg-home2-")
+tid = "01a30000-aaaa-7bbb-8ccc-111111111111"
+seg = lambda ts, n, text: [{"type": "session_meta", "timestamp": ts, "payload": {"id": tid, "cwd": root, "source": "vscode", "thread_source": "user"}},
+                           {"type": "response_item", "timestamp": ts, "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]}}]
+w(fake2, ".codex/sessions/2026/12/05/rollout-2026-12-05T09-00-00-%s.jsonl" % tid, "\n".join(json.dumps(x) for x in seg("2026-12-05T00:00:00Z", 1, "FIRST-SEGMENT decision")) + "\n")
+w(fake2, ".codex/sessions/2026/12/05/rollout-2026-12-05T12-00-00-%s_01a30000-aaaa-7bbb-8ccc-222222222222.jsonl" % tid,
+  "\n".join(json.dumps(x) for x in seg("2026-12-05T03:00:00Z", 2, "SECOND-SEGMENT decision")) + "\n")
+subs = {"01a30000-aaaa-7bbb-8ccc-333333333333": ("vscode", "subagent"),
+        "01a30000-aaaa-7bbb-8ccc-444444444444": ('{"subagent":{"thread_spawn":{}}}', "")}
+con = sqlite3.connect(os.path.join(fake2, ".codex", "state_5.sqlite"))
+con.execute("create table threads (id text, rollout_path text, cwd text, updated_at integer, first_user_message text, source text, thread_source text)")
+con.execute("insert into threads values (?,?,?,?,?,?,?)", (tid, os.path.join(fake2, ".codex/sessions/2026/12/05/rollout-2026-12-05T12-00-00-%s_01a30000-aaaa-7bbb-8ccc-222222222222.jsonl" % tid), root, 1764900000, "FIRST", "vscode", "user"))
+for sid_, (src, tsrc) in subs.items():
+    con.execute("insert into threads values (?,?,?,?,?,?,?)", (sid_, "", root, 1764900000, "SUB", src, tsrc))
+con.commit(); con.close()
+def _ses2(*a):
+    return _ses(*a, env={"HOME": fake2})
+code, out = _ses2("list")
+check("okf_session reads the Codex thread index, lists a multi-file thread once with its file count, and drops subagent threads",
+      code == 0 and out.count(tid) == 1 and "2 files" in out and "333333333333" not in out and "444444444444" not in out, out)
+code, out = _ses2("render", tid[:13], "--out", outdir)
+md = open(json.loads(out)["parts"][0]).read() if code == 0 else ""
+check("okf_session renders every rollout file of a Codex thread, oldest first",
+      code == 0 and json.loads(out)["rollout_files"] == 2 and 0 <= md.find("FIRST-SEGMENT") < md.find("SECOND-SEGMENT"), out + md[:400])
+e = dict(os.environ); e.update({"HOME": fake2, "CLAUDE_CODE_SESSION_ID": cid, "CODEX_THREAD_ID": tid})
+r = subprocess.run([sys.executable, SES, "render", "current", "--out", outdir], cwd=d, capture_output=True, text=True, env=e)
+check("okf_session 'current' uses the one session id that matches this repo when several are set", r.returncode == 0 and json.loads(r.stdout)["session"] == tid, r.stdout + r.stderr)
+if sys.version_info >= (3, 14):
+    from compression import zstd as _z
+    zp = os.path.join(fake2, ".codex/sessions/2026/12/06/rollout-2026-12-06T09-00-00-01a30000-aaaa-7bbb-8ccc-555555555555.jsonl.zst")
+    os.makedirs(os.path.dirname(zp), exist_ok=True)
+    with _z.open(zp, "wt") as fz:
+        fz.write("\n".join(json.dumps(x) for x in [dict(seg("2026-12-06T00:00:00Z", 1, "ZST-TEXT")[0], payload=dict(seg("x", 1, "")[0]["payload"], id="01a30000-aaaa-7bbb-8ccc-555555555555")),
+                                                    seg("2026-12-06T00:00:00Z", 1, "ZST-TEXT")[1]]) + "\n")
+    code, out = _ses2("render", "01a30000-aaaa-7bbb-8ccc-5555", "--out", outdir)
+    md = open(json.loads(out)["parts"][0]).read() if code == 0 else ""
+    check("okf_session reads a compressed .zst Codex rollout (Python 3.14+)", "ZST-TEXT" in md, out + md[:300])
+
+# Codex worktree of the repo: listed from the main checkout
+wt = os.path.join(fake, ".codex", "worktrees", "ab12", "repo")
+sh(d, "git", "worktree", "add", "-q", "--detach", wt)
+wid = "01a40000-aaaa-7bbb-8ccc-777777777777"
+w(fake, ".codex/sessions/2026/12/07/rollout-2026-12-07T09-00-00-%s.jsonl" % wid,
+  json.dumps({"type": "session_meta", "timestamp": "2026-12-07T00:00:00Z", "payload": {"id": wid, "cwd": wt, "source": "vscode"}}) + "\n")
+code, out = _ses("list")
+check("okf_session lists a Codex session run in a worktree of this repo", wid in out, out)
+
+# okf_validate: a validator crash is NOT RUN (exit 2), not a verdict on the wiki
+d = mkrepo("validate-crash")
+w(d, "crash_validate.py", "raise ModuleNotFoundError(\"No module named 'yaml'\")\n")
+code, out = _val(d, "--validator", os.path.join(d, "crash_validate.py"), "--runner", "python")
+check("okf_validate reports a validator crash (e.g. PyYAML missing under -I) as NOT RUN, exit 2, never NOT CONFORMANT",
+      code == 2 and "crashed" in out and "NOT CONFORMANT" not in out, out)
 
 print("\n=== %d passed, %d failed ===" % (len(PASS), len(FAIL)))
 sys.exit(1 if FAIL else 0)

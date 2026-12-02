@@ -1,5 +1,32 @@
 # Changelog — okf skill
 
+## 2.3.0 (2026-12-03)
+
+Fixes from an independent review of 2.2.0 (`/okf distill`) the same day, each with a regression test that fails
+on 2.2.0. Suite 208 → 224.
+
+- **Codex threads spanning several rollout files render whole.** A long Codex thread is stored as
+  `rollout-…-<thread>.jsonl` plus `rollout-…-<thread>_<segment>.jsonl` files; 2.2.0 rendered only the newest one
+  (a real 3-file thread showed 4 of ~100 user turns). All segments are now rendered in order, duplicates dropped.
+- **Runtime-injected text is no longer passed off as the user's words.** Codex delivers skill bodies, subagent
+  notifications, plugin lists and internal context as `user` messages wrapped in a leading `<tag>`; they are now
+  labelled `injected:<tag>` and clipped (a `<send_user_message_question_reply>` stays a user turn). Claude Code
+  compaction summaries are labelled `compaction-summary`. Input typed while Claude Code was busy (`queued_command`
+  attachments) is now kept.
+- **Renders are private and removable:** a 0700 per-user temp dir, 0600 files, refusal of a symlinked or
+  foreign-owned dir, and a new `clean` command that the distill flow runs at the end.
+- **Partial distills are visible:** the log line now ends `through <ts>`; `list` shows
+  `distilled to <ts> + newer turns` when the session went on, and `render --since <ts>` renders only the rest.
+- **Discovery:** Codex subagent threads marked by `thread_source` are excluded; sessions run in a Codex worktree
+  of the repo are listed; when both a Claude Code and a Codex session id are in the environment, `current` takes
+  the one that belongs to this repo or refuses as ambiguous.
+- **`okf_validate.py`:** PyYAML is checked under the same `-I` interpreter the validator runs in, and a validator
+  crash is reported NOT RUN (exit 2), never NOT CONFORMANT.
+- **SKILL.md:** the description's first 80 characters name the modes (Codex shows skills cut to about that
+  length, so "distill" never reached it); the spec link points at v0.3 in its new home; the distill rationale no
+  longer implies the okf distiller beat Knowledge Compiler's — the test gave the okf distiller the question
+  writer's categories, so that comparison was not on equal terms.
+
 ## 2.2.0 (2026-12-03)
 
 - **New `/okf distill` mode: write what a session established into the wiki from its transcript.** It applies the
@@ -14,7 +41,8 @@
   answers to questions whose answer existed only in the chat rose from 14.6%
   (repo as the session left it) to 97.4% after this distillation (KC `/distill-session` 90.6%, at ~1.5x the tokens);
   0 of 90 sampled distilled claims were wrong; no harm on questions the repo already answered. The same test found
-  that raising the first-pass cap from 8 to 30 pages changed nothing (94.2 vs 95.8%, n=60), so invariant 4 stays.
+  that a 30-page first-pass cap did not raise accuracy on three documentation-rich repos already at 95%
+  (94.2 vs 95.8%, n=60; ceiling-limited), so invariant 4 stays.
   `OKF_LINT_VERSION` stays 2.0.0; no repo needs an upgrade. Regression suite: 201 → 208.
 
 ## 2.1.0 (2026-12-03)
